@@ -93,6 +93,14 @@ test('BR-08: Director và Admin không được lập báo giá', () => {
   assert.ok(mk([{ productId: 1, quantity: 1 }], 0, MGR()));
 });
 
+test('BR-09: cơ hội phải thuộc đúng khách hàng của báo giá', () => {
+  const create = (accountId, opportunityId) =>
+    engine.createQuote({ accountId, opportunityId, createdById: 1, items: [{ productId: 1, quantity: 1 }] });
+  assert.throws(() => create(4, 1), /BR-09/);          // cơ hội 1 thuộc khách hàng 1
+  assert.equal(create(1, 1).quote.opportunityId, 1);
+  assert.equal(create(4, undefined).quote.opportunityId, null); // báo giá trực tiếp
+});
+
 test('BR-01: đổi giá niêm yết không làm thay đổi báo giá đã lập', () => {
   const q = mk([{ productId: 1, quantity: 1 }]);
   db.data.products.find(p => p.productId === 1).unitPrice = 30000000;

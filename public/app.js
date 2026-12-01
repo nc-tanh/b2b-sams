@@ -250,8 +250,17 @@ function populateCreateQuoteSelects() {
   const accSelect = document.getElementById('quote-account');
   accSelect.innerHTML = state.accounts.map(a => `<option value="${a.accountId}">${a.companyName} (${a.tier}) - MST: ${a.taxCode}</option>`).join('');
 
+  accSelect.onchange = populateOpportunitySelect;
+  populateOpportunitySelect();
+}
+
+// Chỉ hiện cơ hội thuộc khách hàng đang chọn (BR-09)
+function populateOpportunitySelect() {
+  const accountId = parseInt(document.getElementById('quote-account').value);
   const oppSelect = document.getElementById('quote-opportunity');
-  oppSelect.innerHTML = state.opportunities.map(o => `<option value="${o.opportunityId}">${o.opportunityName} (~${formatVND(o.estimatedValue)})</option>`).join('');
+  const opps = state.opportunities.filter(o => o.accountId === accountId);
+  oppSelect.innerHTML = opps.map(o => `<option value="${o.opportunityId}">${o.opportunityName} (~${formatVND(o.estimatedValue)})</option>`).join('')
+    + `<option value="">(Không gắn cơ hội — báo giá trực tiếp)</option>`;
 }
 
 // Đơn giá dùng để tính trên form: khi sửa bản nháp, sản phẩm đã có giữ giá đóng băng (BR-06)
@@ -477,6 +486,7 @@ async function startEditQuote(quoteId) {
     const acc = document.getElementById('quote-account');
     const opp = document.getElementById('quote-opportunity');
     acc.value = String(q.accountId);
+    populateOpportunitySelect();
     opp.value = q.opportunityId ? String(q.opportunityId) : '';
     acc.disabled = true;
     opp.disabled = true;
@@ -1110,8 +1120,7 @@ async function runScenario(scenarioId) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          accountId: 4,
-          opportunityId: 1,
+          accountId: 4, // Viettel Post — báo giá trực tiếp, không gắn cơ hội
           generalDiscountRate: 35, // Chiết khấu quá đà
           items: [{ productId: 5, quantity: 2, lineDiscountRate: 0 }]
         })

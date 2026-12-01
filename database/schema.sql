@@ -92,7 +92,8 @@ CREATE TABLE Quotes (
     QuoteCode VARCHAR(50) NOT NULL, -- Mã báo giá hiển thị: BG-2026-0001
     VersionNumber INT DEFAULT 1 NOT NULL, -- Phiên bản đàm phán: 1, 2, 3...
     ParentQuoteID INT NULL, -- Liên kết tới báo giá cha khi revision
-    OpportunityID INT NOT NULL,
+    AccountID INT NOT NULL, -- Khách hàng nhận báo giá
+    OpportunityID INT NULL, -- NULL = báo giá trực tiếp không gắn cơ hội; nếu có phải cùng AccountID (BR-09)
     CreatedBy INT NOT NULL,
     SubTotal DECIMAL(15,2) NOT NULL, -- Tổng tiền hàng trước chiết khấu
     DiscountRate DECIMAL(5,2) DEFAULT 0, -- Chiết khấu chung (%)
@@ -112,6 +113,7 @@ CREATE TABLE Quotes (
     CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     UpdatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (ParentQuoteID) REFERENCES Quotes(QuoteID),
+    FOREIGN KEY (AccountID) REFERENCES Accounts(AccountID),
     FOREIGN KEY (OpportunityID) REFERENCES Opportunities(OpportunityID),
     FOREIGN KEY (CreatedBy) REFERENCES Users(UserID)
 );
@@ -154,7 +156,7 @@ CREATE TABLE ApprovalLogs (
     QuoteID INT NOT NULL,
     ApproverID INT NULL, -- NULL = tác nhân Hệ thống (ví dụ tự động hết hạn)
     StepNumber INT NOT NULL,
-    Action VARCHAR(30) NOT NULL, -- 'SUBMIT','APPROVE','REJECT','REQUEST_REVISION','CREATE_REVISION','CONTRACT','EXPIRE' (BR-71: chỉ thêm, không sửa/xóa)
+    Action VARCHAR(30) NOT NULL, -- 'SUBMIT','EDIT','APPROVE','REJECT','REQUEST_REVISION','CREATE_REVISION','CONTRACT','EXPIRE' (BR-71: chỉ thêm, không sửa/xóa)
     Comments NVARCHAR(500),
     ActionDate DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (QuoteID) REFERENCES Quotes(QuoteID),

@@ -282,6 +282,10 @@ class ApprovalEngine {
     const creator = db.data.users.find(u => u.userId === parseInt(createdById));
 
     if (!acc) throw new Error('Không tìm thấy thông tin khách hàng đối tác B2B.');
+    if (opportunityId && !opp) throw new Error('Không tìm thấy cơ hội bán hàng.');
+    if (opp && opp.accountId !== acc.accountId) {
+      throw new Error(`Cơ hội "${opp.opportunityName}" không thuộc khách hàng ${acc.companyName} (BR-09).`);
+    }
     if (!creator || !['SALES', 'MANAGER'].includes(creator.roleCode)) {
       throw new Error('Chỉ Nhân viên Kinh doanh hoặc Trưởng phòng Kinh doanh mới được lập báo giá (BR-08).');
     }

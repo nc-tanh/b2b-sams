@@ -46,7 +46,7 @@ Ký hiệu: ✅ Đã hiện thực · 🟡 Hiện thực một phần / giản l
 | Giao dịch ACID | Bắt buộc cho thao tác duyệt & sinh hợp đồng | **Chưa có giao dịch thực sự** | Node.js xử lý mỗi yêu cầu tuần tự trên một luồng, và các kiểm tra luật nghiệp vụ được thực hiện **trước** khi thay đổi trạng thái báo giá, nên trong demo một thao tác nghiệp vụ hoặc hoàn tất, hoặc không đổi trạng thái. Tuy nhiên chưa có đảm bảo khi mất điện giữa lúc ghi file, và chưa hỗ trợ nhiều tiến trình. Khi chuyển sang PostgreSQL, mỗi hàm của `ApprovalEngine` tương ứng một giao dịch `BEGIN … COMMIT`. |
 | Frontend | ReactJS / HTML5 | HTML5 + JavaScript thuần (SPA) | Không cần bước build; đủ để trình diễn các luồng nghiệp vụ. |
 | Kiến trúc tầng | Controller / ApprovalEngine / AuditService | `server.js` (API) + `ApprovalEngine` (nghiệp vụ, kiểm tra luật, ghi log) + `database.js` (lưu trữ) | Phần nghiệp vụ được **tách riêng khỏi API**, nên kiểm thử trực tiếp được và đổi được tầng lưu trữ mà không sửa luật. |
-| Kiểm thử | Unit Test & Integration Test | **18 nhóm kiểm thử tự động** cho luật nghiệp vụ (`npm test`), kèm 5 kịch bản PoC chạy bằng 1 click trên giao diện | Chưa có kiểm thử API (integration) và kiểm thử giao diện tự động. |
+| Kiểm thử | Unit Test & Integration Test | **31 test tự động** (`npm test`): 19 unit cho `ApprovalEngine` + 12 tích hợp REST API; kèm 5 kịch bản PoC chạy bằng 1 click. Tổng **75 test case** — `docs/03_KIEM_THU_VA_TRUY_VET.md` | Chưa có kiểm thử giao diện tự động và đo hiệu năng. |
 
 ---
 
@@ -68,22 +68,21 @@ Ký hiệu: ✅ Đã hiện thực · 🟡 Hiện thực một phần / giản l
 
 | # | Tài liệu | Trạng thái | Vị trí / Việc còn lại |
 |---|---|:---:|---|
-| 1 | Project Charter | ✅ | Báo cáo phân tích, Phần 1 |
-| 2 | SRS | 🟡 | Danh mục UC, đặc tả UC03 & UC05, **luật nghiệp vụ** (`docs/01_LUAT_NGHIEP_VU.md`). Còn thiếu: đặc tả chi tiết 6 UC còn lại, sơ đồ Use Case. |
-| 3 | Thiết kế hệ thống & CSDL | 🟡 | ERD, `schema.sql`, sơ đồ tuần tự luồng Nộp duyệt. Còn thiếu: từ điển dữ liệu cho toàn bộ bảng, sơ đồ tuần tự Duyệt / Sửa / Sinh hợp đồng. |
+| 1 | Project Charter | ✅ | Báo cáo `docs/00`, Phần 1 |
+| 2 | SRS | ✅ | Báo cáo `docs/00`, Phần 5: sơ đồ Use Case, đặc tả đủ 8 UC, yêu cầu phi chức năng; luật nghiệp vụ `docs/01`. |
+| 3 | Thiết kế hệ thống & CSDL | ✅ | Báo cáo `docs/00`, Phần 6–7: ERD, phân tích chuẩn hóa, từ điển dữ liệu 14 bảng, 4 sơ đồ tuần tự; `schema.sql`. |
 | 4 | Wireframe & luồng màn hình | 🟡 | Giao diện demo đóng vai trò bản mẫu độ trung thực cao; cần chụp màn hình và mô tả luồng màn hình. |
-| 5 | Đặc tả API | ⛔ | Cần lập bảng endpoint (phương thức, tham số, mã lỗi, luật áp dụng). |
-| 6 | Kiểm thử & kịch bản demo | 🟡 | Giá trị biên (Mục 3.1 tài liệu luật), `tests/businessRules.test.js`, 5 kịch bản PoC. Còn thiếu: bảng test case chính thức và ma trận truy vết. |
+| 5 | Đặc tả API | 🟡 | Danh mục API (phương thức, quyền, luật, mã lỗi) ở báo cáo `docs/00`, mục 7.2. Chưa có mô tả chi tiết tham số và ví dụ request/response cho từng endpoint. |
+| 6 | Kiểm thử & kịch bản demo | ✅ | `docs/03` (75 test case, ma trận truy vết); `tests/`; kịch bản demo `docs/04`. |
 | 7 | Mã nguồn & script CSDL | ✅ | Repo `b2b-sams` |
 
 ---
 
 ## 6. Hướng phát triển
 
-**Ngắn hạn (dự kiến làm trong đề tài):**
+**Ngắn hạn (làm nếu còn thời gian trước hạn nộp):**
 1. Luật duyệt theo **biên lợi nhuận** (gồm chi phí phục vụ), bổ sung cho luật theo % chiết khấu.
 2. **Phân loại tình huống mua (Buyclass)**: New Task / Modified Rebuy / Straight Rebuy. Hệ thống tự xác nhận Straight Rebuy dựa trên hợp đồng còn hiệu lực, không để Sales tự khai.
-3. Bảng test case chính thức và ma trận truy vết.
 
 **Dài hạn (ngoài phạm vi đề tài):**
 - Chuyển tầng lưu trữ sang PostgreSQL với giao dịch thực sự; đăng nhập có mật khẩu (băm) và phiên theo người dùng.

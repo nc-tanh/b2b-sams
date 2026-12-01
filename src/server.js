@@ -339,9 +339,14 @@ app.post('/api/reset', (req, res) => {
   res.json({ success: true, message: 'Đã hoàn nguyên dữ liệu demo ban đầu thành công.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`====================================================`);
-  console.log(`🚀 B2B-SAMS Backend Server running on http://localhost:${PORT}`);
-  console.log(`👨‍💼 Current Active Session: ${currentSessionUser.fullName} (${currentSessionUser.roleCode})`);
-  console.log(`====================================================`);
-});
+// Chỉ mở cổng khi chạy trực tiếp (npm start); khi được require trong kiểm thử thì chỉ xuất app
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`====================================================`);
+    console.log(`🚀 B2B-SAMS Backend Server running on http://localhost:${PORT}`);
+    console.log(`👨‍💼 Current Active Session: ${currentSessionUser.fullName} (${currentSessionUser.roleCode})`);
+    console.log(`====================================================`);
+  });
+}
+
+module.exports = app;

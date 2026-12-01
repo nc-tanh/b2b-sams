@@ -83,9 +83,12 @@ npm test
 ```
 Bộ kiểm thử dùng file dữ liệu tạm nên không ảnh hưởng dữ liệu demo trong `database/store.json`.
 
-### Tài liệu đặc tả bổ sung:
+### Hồ sơ phân tích thiết kế:
+* [`docs/00_BAO_CAO_PHAN_TICH_THIET_KE.md`](docs/00_BAO_CAO_PHAN_TICH_THIET_KE.md) — **Báo cáo chính (bản 2.0)**: RBAC, luật động, Swimlane, State Machine, SRS 8 UC, ERD, từ điển dữ liệu, API, sơ đồ tuần tự.
 * [`docs/01_LUAT_NGHIEP_VU.md`](docs/01_LUAT_NGHIEP_VU.md) — Luật nghiệp vụ, bảng quyết định, bảng chuyển trạng thái.
 * [`docs/02_PHAM_VI_POC_VA_HAN_CHE.md`](docs/02_PHAM_VI_POC_VA_HAN_CHE.md) — Đối chiếu đặc tả và bản demo, hạn chế, hướng phát triển.
+* [`docs/03_KIEM_THU_VA_TRUY_VET.md`](docs/03_KIEM_THU_VA_TRUY_VET.md) — 75 test case & ma trận truy vết.
+* [`docs/04_KICH_BAN_DEMO_BAO_VE.md`](docs/04_KICH_BAN_DEMO_BAO_VE.md) — Kịch bản demo 10 phút & câu hỏi bảo vệ.
 
 ---
 
