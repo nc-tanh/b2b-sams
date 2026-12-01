@@ -1,7 +1,7 @@
 # ĐẶC TẢ LUẬT NGHIỆP VỤ & BẢNG QUYẾT ĐỊNH PHÂN LUỒNG PHÊ DUYỆT
 
 > Tài liệu thuộc Hồ sơ SRS của đề tài B2B-SAMS (GR2 — HK 20261).
-> Phiên bản: 1.0 — 01/12/2026.
+> Phiên bản: 1.1 — 01/12/2026 (bổ sung BR-05 → BR-07: sửa báo giá bản nháp).
 > Mục đích: chuẩn hóa toàn bộ quy tắc nghiệp vụ thành các luật có mã định danh (BR-xx) để có thể truy vết sang Use Case, mã nguồn và Test Case. Khi tài liệu khác mâu thuẫn với tài liệu này, **tài liệu này là chuẩn**.
 
 ---
@@ -46,6 +46,10 @@ Nếu chỉ xét chiết khấu chung (15%), ta bỏ sót phần chiết khấu 
 | **BR-02** | Báo giá phải có ít nhất 1 dòng sản phẩm. Số lượng là số nguyên ≥ 1. Chiết khấu dòng và chiết khấu chung nằm trong khoảng [0, 100] %. |
 | **BR-03** | Thuế GTGT áp dụng cố định 10% trên `NetAmount`. |
 | **BR-04** | Mọi giá trị tiền được làm tròn đến đồng khi lưu. |
+| **BR-05** | Chỉ báo giá **DRAFT** (bản gốc V1 hoặc phiên bản V2, V3…) mới được chỉnh sửa, và chỉ **người lập** mới được sửa. Khi sửa, **khách hàng và cơ hội bán hàng không được thay đổi**; muốn đổi khách hàng thì lập báo giá mới. |
+| **BR-06** | Khi sửa bản nháp, sản phẩm **đã có** trong báo giá **giữ nguyên đơn giá và giá vốn đã đóng băng**. Sản phẩm **thêm mới** được đóng băng theo giá niêm yết **tại thời điểm sửa**. Nhờ vậy phiên bản V2 không bị "trôi giá" so với V1 trong cùng một chuỗi đàm phán. |
+| **BR-07** | Sau khi sửa, hệ thống tính lại toàn bộ các đại lượng ở Mục 1 (áp dụng BR-02 → BR-04). Hạn hiệu lực được tính lại bằng ngày sửa + số ngày hiệu lực, và hệ thống ghi nhật ký hành động **EDIT** kèm giá trị và chiết khấu trước/sau khi sửa. |
+| **BR-08** | Chỉ **Sales Executive** và **Sales Manager** được lập báo giá (theo ma trận RBAC). Director và Admin không lập báo giá. |
 
 ### 2.2. Nhóm Phân luồng phê duyệt (Approval Routing)
 
@@ -151,6 +155,7 @@ Nếu chỉ xét chiết khấu chung (15%), ta bỏ sót phần chiết khấu 
 | Trạng thái hiện tại | Sự kiện / Hành động | Tác nhân | Điều kiện | Trạng thái mới |
 |---|---|---|---|---|
 | (chưa có) | Tạo báo giá | Sales/Manager | BR-01, BR-02 | DRAFT |
+| DRAFT | Sửa bản nháp | Người lập | BR-05 → BR-07 | DRAFT |
 | DRAFT | Submit | Người lập | BR-30; tính lộ trình duyệt (BR-16) | PENDING_L*k* (k = cấp đầu tiên) |
 | PENDING_L*k* | APPROVE | Người có thẩm quyền cấp *k* | BR-20 → BR-23; còn cấp sau | PENDING_L*(k+1)* |
 | PENDING_L*k* | APPROVE | Người có thẩm quyền cấp *k* | BR-20 → BR-23; là cấp cuối | APPROVED |
@@ -168,7 +173,8 @@ Trạng thái kết thúc: **REJECTED, REVISED, CONTRACT_GENERATED, EXPIRED**.
 
 | Luật | Vị trí hiện thực |
 |---|---|
-| BR-01 → BR-04 | `ApprovalEngine.createQuote` |
+| BR-01 → BR-04, BR-08 | `ApprovalEngine.priceQuote`, `createQuote` |
+| BR-05 → BR-07 | `ApprovalEngine.updateQuote` (`PUT /api/quotes/:id`) |
 | BR-10 → BR-15 | `ApprovalEngine.evaluateRules`, `computeRuleInputs` |
 | BR-16 | `ApprovalEngine.submitQuote` (lưu `approvalSteps`) |
 | BR-20 → BR-24, BR-62 | `ApprovalEngine.checkApprovalPermission`, `processApproval` |
@@ -180,13 +186,15 @@ Trạng thái kết thúc: **REJECTED, REVISED, CONTRACT_GENERATED, EXPIRED**.
 | BR-70 | `PUT /api/rules/:id` (`server.js`) |
 | BR-71 | Mọi hàm ghi `approvalLogs` |
 
+Toàn bộ các luật trên được kiểm thử tự động trong `tests/businessRules.test.js` (chạy bằng `npm test`).
+
 ---
 
 ## 6. Vấn đề còn mở / Giới hạn của bản PoC
 
 | # | Vấn đề | Hướng xử lý |
 |---|---|---|
-| O-1 | Chưa có chức năng **sửa báo giá DRAFT**, nên phiên bản V2 hiện được sao chép y nguyên từ V1, chưa điều chỉnh được giá hay chiết khấu. | Bổ sung API `PUT /api/quotes/:id` cho DRAFT (áp dụng lại BR-01 → BR-04). |
+| ~~O-1~~ | ~~Chưa có chức năng sửa báo giá DRAFT, nên V2 bị sao chép y nguyên từ V1.~~ | **Đã giải quyết** bằng BR-05 → BR-07 (`PUT /api/quotes/:id` và form "Sửa bản nháp"). |
 | O-2 | Khi **Manager tự lập báo giá**, BR-22 cấm tự duyệt, nên Cấp 1 cần một Manager khác hoặc người được ủy quyền. Dữ liệu demo chỉ có 1 Manager. | Ghi nhận là giới hạn. Có thể thêm luật "cấp duyệt nhảy lên cấp kế tiếp" ở phiên bản sau. |
 | O-3 | Nếu nhiều luật **cùng StepOrder nhưng khác vai trò** cùng khớp, engine lấy vai trò của luật có RuleID nhỏ nhất. | Admin cần cấu hình nhất quán; có thể thêm ràng buộc kiểm tra khi lưu luật. |
 | O-4 | Tác nhân "Hệ thống" (khi hết hạn) được ghi log với `ApproverID = NULL`. | Đã cho phép NULL trong `schema.sql`. |

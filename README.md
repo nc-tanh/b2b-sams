@@ -77,6 +77,16 @@ b2b-sams/
 4. Mở trình duyệt Web và truy cập:
    👉 **http://localhost:3000**
 
+### Chạy kiểm thử tự động luật nghiệp vụ:
+```bash
+npm test
+```
+Bộ kiểm thử dùng file dữ liệu tạm nên không ảnh hưởng dữ liệu demo trong `database/store.json`.
+
+### Tài liệu đặc tả bổ sung:
+* [`docs/01_LUAT_NGHIEP_VU.md`](docs/01_LUAT_NGHIEP_VU.md) — Luật nghiệp vụ, bảng quyết định, bảng chuyển trạng thái.
+* [`docs/02_PHAM_VI_POC_VA_HAN_CHE.md`](docs/02_PHAM_VI_POC_VA_HAN_CHE.md) — Đối chiếu đặc tả và bản demo, hạn chế, hướng phát triển.
+
 ---
 
 ## 🧪 5 KỊCH BẢN KIỂM CHỨNG NGHIỆP VỤ (DEMO PO-C TRƯỚC HỘI ĐỒNG)

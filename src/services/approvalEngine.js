@@ -185,29 +185,24 @@ class ApprovalEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // 2. TẠO BÁO GIÁ MỚI VỚI CƠ CHẾ ĐÓNG BĂNG ĐƠN GIÁ (BR-01 → BR-04)
+  // TÍNH TIỀN CÁC DÒNG BÁO GIÁ (BR-01 → BR-04, BR-06)
+  // frozenPrices: Map<productId, {unitPrice, costPrice}> — đơn giá đã đóng băng cần giữ nguyên khi sửa
   // ---------------------------------------------------------------------------
-  createQuote({ opportunityId, accountId, createdById, items, generalDiscountRate = 0, validDays = 30 }) {
-    const opp = db.data.opportunities.find(o => o.opportunityId === parseInt(opportunityId));
-    const acc = db.data.accounts.find(a => a.accountId === parseInt(accountId || (opp && opp.accountId)));
-    const creator = db.data.users.find(u => u.userId === parseInt(createdById));
-
-    if (!acc) throw new Error('Không tìm thấy thông tin khách hàng đối tác B2B.');
-    if (!items || items.length === 0) throw new Error('Báo giá phải chứa ít nhất một sản phẩm/dịch vụ (BR-02).');
-
+  priceQuote(items, generalDiscountRate, quoteId, frozenPrices = new Map()) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Báo giá phải chứa ít nhất một sản phẩm/dịch vụ (BR-02).');
+    }
     const discountRate = parseFloat(generalDiscountRate || 0);
     if (isNaN(discountRate) || discountRate < 0 || discountRate > 100) {
       throw new Error('Chiết khấu chung phải nằm trong khoảng 0–100% (BR-02).');
     }
 
-    const newQuoteId = nextId(db.data.quotes, 'quoteId');
-    const quoteCode = `BG-${new Date().getFullYear()}-${String(newQuoteId).padStart(4, '0')}`;
     const baseDetailId = nextId(db.data.quoteDetails, 'detailId');
-
     let listTotal = 0;
     let subTotal = 0;
     let totalCost = 0;
-    const processedDetails = items.map((item, index) => {
+
+    const details = items.map((item, index) => {
       const prod = db.data.products.find(p => p.productId === parseInt(item.productId));
       if (!prod) throw new Error(`Không tìm thấy sản phẩm có ID: ${item.productId}`);
 
@@ -219,8 +214,10 @@ class ApprovalEngine {
         throw new Error(`Chiết khấu dòng của "${prod.productName}" phải nằm trong khoảng 0–100% (BR-02).`);
       }
 
-      const snapshotUnitPrice = parseFloat(prod.unitPrice); // BR-01: ĐÓNG BĂNG GIÁ BÁN
-      const snapshotCostPrice = parseFloat(prod.costPrice); // BR-01: ĐÓNG BĂNG GIÁ VỐN
+      // BR-01: đóng băng giá bán & giá vốn hiện hành; BR-06: giữ giá đã đóng băng của sản phẩm đã có
+      const frozen = frozenPrices.get(prod.productId);
+      const snapshotUnitPrice = frozen ? frozen.unitPrice : parseFloat(prod.unitPrice);
+      const snapshotCostPrice = frozen ? frozen.costPrice : parseFloat(prod.costPrice);
       const lineGross = snapshotUnitPrice * qty;
       const lineDiscountAmount = round(lineGross * lineDiscountRate / 100);
       const lineTotal = round(lineGross - lineDiscountAmount);
@@ -231,7 +228,7 @@ class ApprovalEngine {
 
       return {
         detailId: baseDetailId + index,
-        quoteId: newQuoteId,
+        quoteId,
         productId: prod.productId,
         productName: prod.productName,
         sku: prod.sku,
@@ -248,14 +245,51 @@ class ApprovalEngine {
     const discountAmount = round(subTotal * discountRate / 100);
     const netAmount = round(subTotal - discountAmount);               // BR-10
     const taxAmount = round(netAmount * VAT_RATE / 100);              // BR-03
-    const finalAmount = netAmount + taxAmount;
-    const effectiveDiscountRate = listTotal > 0 ? round2(((listTotal - netAmount) / listTotal) * 100) : 0; // BR-11
     const grossProfit = round(netAmount - totalCost);
-    const grossMarginRate = netAmount > 0 ? parseFloat(((grossProfit / netAmount) * 100).toFixed(1)) : 0;
 
+    return {
+      details,
+      totals: {
+        listTotal: round(listTotal),
+        subTotal,
+        discountRate,
+        discountAmount,
+        netAmount,
+        effectiveDiscountRate: listTotal > 0 ? round2(((listTotal - netAmount) / listTotal) * 100) : 0, // BR-11
+        taxRate: VAT_RATE,
+        taxAmount,
+        finalAmount: netAmount + taxAmount,
+        grossProfit,
+        grossMarginRate: netAmount > 0 ? parseFloat(((grossProfit / netAmount) * 100).toFixed(1)) : 0
+      }
+    };
+  }
+
+  validityFromToday(validDays) {
     const days = parseInt(validDays) || 30;
-    const validUntilDate = new Date();
-    validUntilDate.setDate(validUntilDate.getDate() + days);
+    if (days < 1 || days > 365) throw new Error('Thời hạn hiệu lực phải từ 1 đến 365 ngày.');
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return { validDays: days, validUntil: d.toISOString().split('T')[0] };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. TẠO BÁO GIÁ MỚI VỚI CƠ CHẾ ĐÓNG BĂNG ĐƠN GIÁ (BR-01 → BR-04)
+  // ---------------------------------------------------------------------------
+  createQuote({ opportunityId, accountId, createdById, items, generalDiscountRate = 0, validDays = 30 }) {
+    const opp = db.data.opportunities.find(o => o.opportunityId === parseInt(opportunityId));
+    const acc = db.data.accounts.find(a => a.accountId === parseInt(accountId || (opp && opp.accountId)));
+    const creator = db.data.users.find(u => u.userId === parseInt(createdById));
+
+    if (!acc) throw new Error('Không tìm thấy thông tin khách hàng đối tác B2B.');
+    if (!creator || !['SALES', 'MANAGER'].includes(creator.roleCode)) {
+      throw new Error('Chỉ Nhân viên Kinh doanh hoặc Trưởng phòng Kinh doanh mới được lập báo giá (BR-08).');
+    }
+
+    const newQuoteId = nextId(db.data.quotes, 'quoteId');
+    const quoteCode = `BG-${new Date().getFullYear()}-${String(newQuoteId).padStart(4, '0')}`;
+    const { details: processedDetails, totals } = this.priceQuote(items, generalDiscountRate, newQuoteId);
+    const validity = this.validityFromToday(validDays);
 
     const newQuote = {
       quoteId: newQuoteId,
@@ -270,23 +304,12 @@ class ApprovalEngine {
       tier: acc.tier,
       createdBy: creator ? creator.userId : 1,
       creatorName: creator ? creator.fullName : 'Sales Executive',
-      listTotal: round(listTotal),
-      subTotal,
-      discountRate,
-      discountAmount,
-      netAmount,
-      effectiveDiscountRate,
-      taxRate: VAT_RATE,
-      taxAmount,
-      finalAmount,
-      grossProfit,
-      grossMarginRate,
+      ...totals,
       status: 'DRAFT',
       currentApprovalStep: 0,
       totalApprovalSteps: 0,
       approvalSteps: null,
-      validDays: days,
-      validUntil: validUntilDate.toISOString().split('T')[0],
+      ...validity,
       rejectReason: null,
       revisionNotes: null,
       createdAt: nowIso(),
@@ -298,6 +321,43 @@ class ApprovalEngine {
     db.save();
 
     return { quote: newQuote, details: processedDetails };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2b. SỬA BÁO GIÁ BẢN NHÁP (BR-05 → BR-07)
+  //     Cho phép Sales điều chỉnh mặt hàng / số lượng / chiết khấu của V1 hoặc phiên bản V2, V3...
+  // ---------------------------------------------------------------------------
+  updateQuote(quoteId, currentUser, { items, generalDiscountRate = 0, validDays } = {}) {
+    const quote = db.data.quotes.find(q => q.quoteId === parseInt(quoteId));
+    if (!quote) throw new Error('Không tìm thấy báo giá.');
+    this.assertNotExpired(quote);
+    if (quote.status !== 'DRAFT') {
+      throw new Error(`Chỉ báo giá DRAFT mới được chỉnh sửa (Trạng thái hiện tại: ${quote.status}) (BR-05).`);
+    }
+    if (quote.createdBy !== currentUser.userId) {
+      throw new Error('Chỉ người lập báo giá mới được chỉnh sửa (BR-05).');
+    }
+
+    const oldDetails = db.data.quoteDetails.filter(d => d.quoteId === quote.quoteId);
+    const frozenPrices = new Map(oldDetails.map(d => [d.productId, { unitPrice: d.snapshotUnitPrice, costPrice: d.snapshotCostPrice }]));
+    const { details, totals } = this.priceQuote(items, generalDiscountRate, quote.quoteId, frozenPrices);
+    const validity = this.validityFromToday(validDays !== undefined ? validDays : quote.validDays);
+
+    const before = { netAmount: quote.netAmount, effectiveDiscountRate: quote.effectiveDiscountRate, lines: oldDetails.length };
+
+    db.data.quoteDetails = db.data.quoteDetails.filter(d => d.quoteId !== quote.quoteId);
+    details.forEach(d => db.data.quoteDetails.push(d));
+    Object.assign(quote, totals, validity, { updatedAt: nowIso() });
+
+    const keptFrozen = details.filter(d => frozenPrices.has(d.productId)).length;
+    this.appendLog(quote.quoteId, currentUser, 0, 'EDIT',
+      `Chỉnh sửa bản nháp V${quote.versionNumber}: ${before.lines} → ${details.length} dòng; ` +
+      `giá trị chưa VAT ${fmtVND(before.netAmount || 0)} → ${fmtVND(quote.netAmount)} đ; ` +
+      `chiết khấu hiệu dụng ${before.effectiveDiscountRate ?? 0}% → ${quote.effectiveDiscountRate}%. ` +
+      `Giữ đơn giá đóng băng cho ${keptFrozen} dòng (BR-06).`);
+
+    db.save();
+    return { quote, details };
   }
 
   // ---------------------------------------------------------------------------
@@ -459,9 +519,7 @@ class ApprovalEngine {
 
     const newQuoteId = nextId(db.data.quotes, 'quoteId');
     const newVersion = oldQuote.versionNumber + 1;
-    const days = oldQuote.validDays || 30;
-    const validUntilDate = new Date();
-    validUntilDate.setDate(validUntilDate.getDate() + days); // BR-42
+    const validity = this.validityFromToday(oldQuote.validDays || 30); // BR-42
 
     const newQuote = {
       ...JSON.parse(JSON.stringify(oldQuote)),
@@ -475,8 +533,7 @@ class ApprovalEngine {
       ruleInputs: null,
       triggeredRules: null,
       routingExplanation: null,
-      validDays: days,
-      validUntil: validUntilDate.toISOString().split('T')[0],
+      ...validity,
       rejectReason: null,
       revisionNotes: null,
       createdAt: nowIso(),

@@ -15,7 +15,9 @@ let state = {
   quotes: [],
   rules: [],
   contracts: [],
-  activeTab: 'dashboard'
+  activeTab: 'dashboard',
+  // Chế độ sửa bản nháp: { quoteId, quoteCode, versionNumber, frozenPrices: { [productId]: {unitPrice, costPrice} } }
+  editingQuote: null
 };
 
 // ==========================================
@@ -229,6 +231,7 @@ function renderQuotesTable() {
         <div style="display: flex; gap: 6px;">
           <button class="btn btn-secondary btn-sm" onclick="openQuoteDetailsModal(${q.quoteId})">👁️ Xem</button>
           ${q.status === 'DRAFT' && state.currentUser.userId === q.createdBy ? `
+            <button class="btn btn-secondary btn-sm" onclick="startEditQuote(${q.quoteId})">✏️ Sửa</button>
             <button class="btn btn-primary btn-sm" onclick="submitQuoteForApproval(${q.quoteId})">🚀 Gửi duyệt</button>
           ` : ''}
           ${q.status === 'REVISION_REQUESTED' && state.currentUser.userId === q.createdBy ? `
@@ -251,7 +254,20 @@ function populateCreateQuoteSelects() {
   oppSelect.innerHTML = state.opportunities.map(o => `<option value="${o.opportunityId}">${o.opportunityName} (~${formatVND(o.estimatedValue)})</option>`).join('');
 }
 
-function addQuoteItemRow() {
+// Đơn giá dùng để tính trên form: khi sửa bản nháp, sản phẩm đã có giữ giá đóng băng (BR-06)
+function getRowPrices(select) {
+  const opt = select.options[select.selectedIndex];
+  const frozen = state.editingQuote && state.editingQuote.frozenPrices[select.value];
+  if (frozen) return { unitPrice: frozen.unitPrice, costPrice: frozen.costPrice, frozen: true };
+  return {
+    unitPrice: parseFloat(opt.getAttribute('data-price') || 0),
+    costPrice: parseFloat(opt.getAttribute('data-cost') || 0),
+    frozen: false
+  };
+}
+
+// prefill (tùy chọn): { productId, quantity, lineDiscountRate } khi nạp báo giá để sửa
+function addQuoteItemRow(prefill) {
   const tbody = document.getElementById('quote-items-tbody');
   const rowId = Date.now() + Math.random().toString(36).substring(7);
 
@@ -285,6 +301,12 @@ function addQuoteItemRow() {
   `;
   tbody.appendChild(tr);
 
+  if (prefill && prefill.productId) {
+    tr.querySelector('.item-product-select').value = String(prefill.productId);
+    tr.querySelector('.item-qty-input').value = prefill.quantity;
+    tr.querySelector('.item-discount-input').value = prefill.lineDiscountRate || 0;
+  }
+
   onItemProductChange(rowId);
 }
 
@@ -299,10 +321,11 @@ function onItemProductChange(rowId) {
   if (!row) return;
 
   const select = row.querySelector('.item-product-select');
-  const selectedOption = select.options[select.selectedIndex];
-  const unitPrice = parseFloat(selectedOption.getAttribute('data-price') || 0);
+  const { unitPrice, frozen } = getRowPrices(select);
 
-  document.getElementById(`price-label-${rowId}`).innerText = formatVND(unitPrice);
+  const label = document.getElementById(`price-label-${rowId}`);
+  label.innerText = formatVND(unitPrice) + (frozen ? ' 🔒' : '');
+  label.title = frozen ? 'Giữ đơn giá đã đóng băng của báo giá (BR-06)' : 'Giá niêm yết hiện hành';
   calculateLiveQuoteTotals();
 }
 
@@ -314,9 +337,7 @@ async function calculateLiveQuoteTotals() {
 
   rows.forEach(r => {
     const select = r.querySelector('.item-product-select');
-    const selectedOption = select.options[select.selectedIndex];
-    const unitPrice = parseFloat(selectedOption.getAttribute('data-price') || 0);
-    const costPrice = parseFloat(selectedOption.getAttribute('data-cost') || 0);
+    const { unitPrice, costPrice } = getRowPrices(select);
 
     const qty = parseInt(r.querySelector('.item-qty-input').value) || 1;
     const discountRate = parseFloat(r.querySelector('.item-discount-input').value) || 0;
@@ -405,28 +426,102 @@ document.getElementById('form-create-quote').addEventListener('submit', async (e
     return;
   }
 
+  const editing = state.editingQuote;
   try {
-    const res = await fetch(`${API_BASE}/quotes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        accountId,
-        opportunityId,
-        validDays,
-        generalDiscountRate,
-        items
-      })
-    });
+    const res = editing
+      ? await fetch(`${API_BASE}/quotes/${editing.quoteId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ validDays, generalDiscountRate, items })
+        })
+      : await fetch(`${API_BASE}/quotes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accountId, opportunityId, validDays, generalDiscountRate, items })
+        });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
 
-    showToast(`Đã tạo Báo giá ${data.quote.quoteCode} thành công với cơ chế ĐÓNG BĂNG GIÁ!`, 'success');
+    showToast(editing
+      ? `Đã lưu thay đổi cho ${data.quote.quoteCode} V${data.quote.versionNumber}. Bạn có thể gửi duyệt lại.`
+      : `Đã tạo Báo giá ${data.quote.quoteCode} thành công với cơ chế ĐÓNG BĂNG GIÁ!`, 'success');
+    resetQuoteForm();
     await refreshAllData();
     switchTab('quotes');
   } catch (err) {
-    showToast('Lỗi tạo báo giá: ' + err.message, 'error');
+    showToast((editing ? 'Lỗi lưu thay đổi: ' : 'Lỗi tạo báo giá: ') + err.message, 'error');
   }
 });
+
+// Mở form ở chế độ SỬA BẢN NHÁP (BR-05 → BR-07)
+async function startEditQuote(quoteId) {
+  try {
+    const res = await fetch(`${API_BASE}/quotes/${quoteId}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    const q = data.quote;
+    if (q.status !== 'DRAFT') throw new Error('Chỉ báo giá DRAFT mới được chỉnh sửa.');
+
+    const frozenPrices = {};
+    data.details.forEach(d => {
+      frozenPrices[d.productId] = { unitPrice: d.snapshotUnitPrice, costPrice: d.snapshotCostPrice };
+    });
+    state.editingQuote = { quoteId: q.quoteId, quoteCode: q.quoteCode, versionNumber: q.versionNumber, frozenPrices };
+
+    closeModal('modal-quote-details');
+    switchTab('create-quote');
+    document.getElementById('current-view-title').innerText = 'Chỉnh sửa Báo giá Bản nháp';
+    document.getElementById('current-view-desc').innerText = 'Điều chỉnh mặt hàng, số lượng, chiết khấu rồi gửi duyệt lại — đơn giá đã đóng băng được giữ nguyên';
+
+    // Khách hàng & cơ hội không được đổi khi sửa (BR-05)
+    const acc = document.getElementById('quote-account');
+    const opp = document.getElementById('quote-opportunity');
+    acc.value = String(q.accountId);
+    opp.value = q.opportunityId ? String(q.opportunityId) : '';
+    acc.disabled = true;
+    opp.disabled = true;
+
+    document.getElementById('quote-valid-days').value = q.validDays || 30;
+    document.getElementById('quote-general-discount').value = q.discountRate || 0;
+    document.getElementById('quote-items-tbody').innerHTML = '';
+    data.details.forEach(d => addQuoteItemRow({ productId: d.productId, quantity: d.quantity, lineDiscountRate: d.lineDiscountRate }));
+
+    // Với phiên bản V2+, hiển thị yêu cầu chỉnh sửa của cấp trên trên bản cha để Sales sửa đúng ý
+    let requestNote = '';
+    if (q.parentQuoteId) {
+      const parent = await fetch(`${API_BASE}/quotes/${q.parentQuoteId}`).then(r => r.json()).catch(() => null);
+      if (parent && parent.quote && parent.quote.revisionNotes) requestNote = parent.quote.revisionNotes;
+    }
+    const freezeNote = 'Sản phẩm đã có giữ nguyên <strong>đơn giá đóng băng 🔒</strong>; sản phẩm thêm mới lấy giá niêm yết hiện hành (BR-06).';
+    document.getElementById('quote-form-title').innerText = `Chỉnh sửa Bản nháp ${q.quoteCode} — Version ${q.versionNumber}`;
+    document.getElementById('quote-form-desc').innerHTML = requestNote
+      ? `⚠️ <strong>Yêu cầu chỉnh sửa từ cấp trên (V${q.versionNumber - 1}):</strong> ${requestNote}<br>${freezeNote}`
+      : freezeNote;
+    document.getElementById('quote-form-submit').innerText = '💾 Lưu thay đổi bản nháp';
+    calculateLiveQuoteTotals();
+  } catch (err) {
+    showToast('Không mở được bản nháp: ' + err.message, 'error');
+  }
+}
+
+// Đưa form về chế độ LẬP BÁO GIÁ MỚI
+function resetQuoteForm() {
+  state.editingQuote = null;
+  document.getElementById('quote-account').disabled = false;
+  document.getElementById('quote-opportunity').disabled = false;
+  document.getElementById('quote-valid-days').value = 30;
+  document.getElementById('quote-general-discount').value = 0;
+  document.getElementById('quote-items-tbody').innerHTML = '';
+  document.getElementById('quote-form-title').innerText = 'Lập Báo giá B2B Mới (Quote Creation)';
+  document.getElementById('quote-form-desc').innerHTML = 'Đơn giá niêm yết sẽ được <strong>ĐÓNG BĂNG (Price Freezing)</strong> vào chi tiết báo giá để bảo đảm dữ liệu lịch sử.';
+  document.getElementById('quote-form-submit').innerText = '💾 Lưu Báo giá Bản nháp (Save Draft)';
+  addQuoteItemRow();
+}
+
+function cancelQuoteForm() {
+  resetQuoteForm();
+  switchTab('quotes');
+}
 
 // ==========================================
 // 7. APPROVAL DESK (ROLE-BASED ACTIONS)
@@ -537,9 +632,10 @@ async function createNewRevision(quoteId) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
 
-    showToast(`Đã khởi tạo thành công phiên bản mới V${data.newQuote.versionNumber}!`, 'success');
+    showToast(`Đã khởi tạo phiên bản mới V${data.newQuote.versionNumber}. Hãy điều chỉnh theo yêu cầu rồi gửi duyệt lại.`, 'success');
+    closeModal('modal-quote-details');
     await refreshAllData();
-    switchTab('quotes');
+    await startEditQuote(data.newQuote.quoteId); // mở ngay form sửa V2
   } catch (err) {
     showToast('Lỗi tạo phiên bản mới: ' + err.message, 'error');
   }
@@ -708,6 +804,11 @@ async function openQuoteDetailsModal(quoteId) {
 
         ${q.status === 'REVISION_REQUESTED' && state.currentUser.userId === q.createdBy ? `
           <button class="btn btn-warning" onclick="createNewRevision(${q.quoteId})">📝 Khởi tạo Version ${q.versionNumber + 1}</button>
+        ` : ''}
+
+        ${q.status === 'DRAFT' && state.currentUser.userId === q.createdBy ? `
+          <button class="btn btn-secondary" onclick="startEditQuote(${q.quoteId})">✏️ Sửa bản nháp</button>
+          <button class="btn btn-primary" onclick="closeModal('modal-quote-details'); submitQuoteForApproval(${q.quoteId})">🚀 Gửi duyệt</button>
         ` : ''}
 
         <button class="btn btn-ghost" onclick="closeModal('modal-quote-details')">Đóng</button>
@@ -986,7 +1087,19 @@ async function runScenario(scenarioId) {
       await actAs(SCENARIO_USERS.SALES);
       const revRes = await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/revision`, { method: 'POST' });
 
-      showToast(`Kịch bản 3 hoàn tất: Báo giá cũ được lưu trữ REVISED, đã sinh thành công Báo giá mới ${revRes.newQuote.quoteCode} (Version 2)!`, 'success');
+      // Sales điều chỉnh V2 theo yêu cầu: giảm SL 3 → 2 và chiết khấu 12% → 5% (BR-05 → BR-07)
+      const v2 = await scenarioApi(`${API_BASE}/quotes/${revRes.newQuote.quoteId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          generalDiscountRate: 5,
+          items: [{ productId: 1, quantity: 2, lineDiscountRate: 0 }]
+        })
+      });
+      // Nộp lại V2 → động cơ đánh giá lại theo số liệu mới
+      const sub = await scenarioApi(`${API_BASE}/quotes/${v2.quote.quoteId}/submit`, { method: 'POST' });
+
+      showToast(`Kịch bản 3 hoàn tất: V1 → REVISED; V2 đã giảm SL & chiết khấu (${qRes.quote.effectiveDiscountRate}% → ${v2.quote.effectiveDiscountRate}%) và nộp lại → luồng ${sub.evaluation.totalSteps} cấp (${sub.evaluation.applicableSteps.map(s => s.roleName).join(' → ')}).`, 'success');
       await refreshAllData();
       switchTab('quotes');
 
