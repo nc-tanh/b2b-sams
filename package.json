@@ -1,0 +1,17 @@
+{
+  "name": "b2b-sams",
+  "version": "1.0.0",
+  "description": "B2B Sales Pipeline & Dynamic Quote Approval Management System - HUST GR2 Demo",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "cors": "^2.8.5"
+  },
+  "keywords": ["b2b", "crm", "quote-approval", "sales-pipeline", "rule-engine", "hust"],
+  "author": "Ngo Cong Tuan Anh (HEDSPI - HUST)",
+  "license": "MIT"
+}

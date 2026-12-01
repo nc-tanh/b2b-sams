@@ -1,0 +1,652 @@
+{
+  "roles": [
+    {
+      "roleId": 1,
+      "roleCode": "SALES",
+      "roleName": "Sales Executive",
+      "description": "Nhân viên Kinh doanh"
+    },
+    {
+      "roleId": 2,
+      "roleCode": "MANAGER",
+      "roleName": "Sales Manager",
+      "description": "Trưởng phòng Kinh doanh"
+    },
+    {
+      "roleId": 3,
+      "roleCode": "DIRECTOR",
+      "roleName": "Director / Finance",
+      "description": "Giám đốc / Kế toán trưởng"
+    },
+    {
+      "roleId": 4,
+      "roleCode": "ADMIN",
+      "roleName": "System Administrator",
+      "description": "Quản trị hệ thống"
+    }
+  ],
+  "departments": [
+    {
+      "departmentId": 1,
+      "departmentName": "Phòng Kinh doanh B2B 01"
+    },
+    {
+      "departmentId": 2,
+      "departmentName": "Phòng Kinh doanh B2B Enterprise"
+    },
+    {
+      "departmentId": 3,
+      "departmentName": "Ban Giám đốc & Tài chính"
+    }
+  ],
+  "users": [
+    {
+      "userId": 1,
+      "fullName": "Ngô Công Tuấn Anh",
+      "email": "tuananh.sales@b2b.vn",
+      "roleId": 1,
+      "departmentId": 1,
+      "roleCode": "SALES",
+      "phone": "0981234567"
+    },
+    {
+      "userId": 2,
+      "fullName": "Lê Minh Hoàng",
+      "email": "hoang.sales@b2b.vn",
+      "roleId": 1,
+      "departmentId": 1,
+      "roleCode": "SALES",
+      "phone": "0987654321"
+    },
+    {
+      "userId": 3,
+      "fullName": "Trần Thị Bích Ngọc",
+      "email": "ngoc.manager@b2b.vn",
+      "roleId": 2,
+      "departmentId": 1,
+      "roleCode": "MANAGER",
+      "phone": "0912345678"
+    },
+    {
+      "userId": 4,
+      "fullName": "TS. Trần Vĩnh Đức",
+      "email": "duc.director@b2b.vn",
+      "roleId": 3,
+      "departmentId": 3,
+      "roleCode": "DIRECTOR",
+      "phone": "0903456789"
+    },
+    {
+      "userId": 5,
+      "fullName": "Quản Trị Viên Hệ Thống",
+      "email": "admin@b2b.vn",
+      "roleId": 4,
+      "departmentId": 3,
+      "roleCode": "ADMIN",
+      "phone": "0999999999"
+    }
+  ],
+  "accounts": [
+    {
+      "accountId": 1,
+      "companyName": "Công ty Cổ phần Viễn thông FPT",
+      "taxCode": "0101778163",
+      "industry": "Viễn thông & CNTT",
+      "address": "Tòa nhà FPT, Cầu Giấy, Hà Nội",
+      "ownerId": 1,
+      "tier": "PLATINUM"
+    },
+    {
+      "accountId": 2,
+      "companyName": "Tập đoàn Vingroup - VinFast",
+      "taxCode": "0108922119",
+      "industry": "Sản xuất Ô tô & Xe điện",
+      "address": "Vinhomes Riverside, Long Biên, Hà Nội",
+      "ownerId": 1,
+      "tier": "PLATINUM"
+    },
+    {
+      "accountId": 3,
+      "companyName": "Công ty TNHH Giải pháp Phần mềm MISA",
+      "taxCode": "0102123456",
+      "industry": "Phần mềm Quản trị",
+      "address": "Tòa nhà Technosoft, Cầu Giấy, Hà Nội",
+      "ownerId": 1,
+      "tier": "GOLD"
+    },
+    {
+      "accountId": 4,
+      "companyName": "Tổng Công ty Bưu chính Viettel Post",
+      "taxCode": "0104045678",
+      "industry": "Logistics",
+      "address": "Tòa nhà Viettel, Yên Hòa, Hà Nội",
+      "ownerId": 2,
+      "tier": "GOLD"
+    }
+  ],
+  "contacts": [
+    {
+      "contactId": 1,
+      "accountId": 1,
+      "fullName": "Nguyễn Văn Hùng",
+      "position": "Giám đốc Mua sắm (Procurement Director)",
+      "email": "hung.nv@fpt.com.vn",
+      "phone": "0912334455",
+      "isPrimary": true
+    },
+    {
+      "contactId": 2,
+      "accountId": 2,
+      "fullName": "Đặng Quốc Huy",
+      "position": "Giám đốc Chuyển đổi số",
+      "email": "huy.dq@vinfast.vn",
+      "phone": "0988776655",
+      "isPrimary": true
+    },
+    {
+      "contactId": 3,
+      "accountId": 3,
+      "fullName": "Phạm Thu Hà",
+      "position": "Trưởng phòng Mua hàng",
+      "email": "hapham@misa.com.vn",
+      "phone": "0977889900",
+      "isPrimary": true
+    }
+  ],
+  "products": [
+    {
+      "productId": 1,
+      "sku": "SRV-CLOUD-01",
+      "productName": "Máy chủ Đám mây Cloud Dedicated 32 vCPU / 64GB RAM",
+      "unitPrice": 22000000,
+      "costPrice": 11000000,
+      "unit": "Tháng",
+      "category": "Hạ tầng Cloud",
+      "isActive": true
+    },
+    {
+      "productId": 2,
+      "sku": "SEC-SOC-01",
+      "productName": "Dịch vụ Giám sát An toàn Thông tin SOC 24/7 Enterprise",
+      "unitPrice": 45000000,
+      "costPrice": 25000000,
+      "unit": "Tháng",
+      "category": "An toàn Thông tin",
+      "isActive": true
+    },
+    {
+      "productId": 3,
+      "sku": "ERP-LIC-50",
+      "productName": "Bản quyền Phần mềm ERP B2B (Gói 50 Named Users)",
+      "unitPrice": 120000000,
+      "costPrice": 50000000,
+      "unit": "Gói/Năm",
+      "category": "Phần mềm Doanh nghiệp",
+      "isActive": true
+    },
+    {
+      "productId": 4,
+      "sku": "CRM-CUSTOM-01",
+      "productName": "Gói Triển khai & Tùy biến Hệ thống CRM B2B chuyên sâu",
+      "unitPrice": 85000000,
+      "costPrice": 40000000,
+      "unit": "Hợp đồng",
+      "category": "Dịch vụ Triển khai",
+      "isActive": true
+    },
+    {
+      "productId": 5,
+      "sku": "CONSULT-IT-HR",
+      "productName": "Dịch vụ Tư vấn Chuyển đổi số (Man-Month Senior Architect)",
+      "unitPrice": 35000000,
+      "costPrice": 20000000,
+      "unit": "Tháng",
+      "category": "Tư vấn Chuyên gia",
+      "isActive": true
+    }
+  ],
+  "opportunities": [
+    {
+      "opportunityId": 1,
+      "accountId": 1,
+      "ownerId": 1,
+      "opportunityName": "Nâng cấp Hạ tầng Cloud Dedicated FPT Telecom 2026",
+      "stage": "QUOTING",
+      "estimatedValue": 120000000,
+      "expectedCloseDate": "2026-11-30"
+    },
+    {
+      "opportunityId": 2,
+      "accountId": 2,
+      "ownerId": 1,
+      "opportunityName": "Gói Giám sát SOC 24/7 Nhà máy VinFast Hải Phòng",
+      "stage": "NEGOTIATION",
+      "estimatedValue": 270000000,
+      "expectedCloseDate": "2026-12-15"
+    },
+    {
+      "opportunityId": 3,
+      "accountId": 3,
+      "ownerId": 1,
+      "opportunityName": "Triển khai Module CRM Tùy biến MISA",
+      "stage": "PROSPECT",
+      "estimatedValue": 85000000,
+      "expectedCloseDate": "2026-12-31"
+    }
+  ],
+  "approvalRules": [
+    {
+      "ruleId": 1,
+      "ruleName": "Luật Duyệt Cấp 1 - Đơn hàng Tiêu chuẩn (Trưởng phòng KD)",
+      "minAmount": 0,
+      "maxAmount": 50000000,
+      "minDiscountRate": 0,
+      "maxDiscountRate": 9.99,
+      "stepOrder": 1,
+      "requiredRoleId": 2,
+      "roleName": "Sales Manager",
+      "description": "Chỉ cần Trưởng phòng duyệt nếu tổng tiền < 50 triệu và chiết khấu < 10%",
+      "isActive": true
+    },
+    {
+      "ruleId": 2,
+      "ruleName": "Luật Duyệt Cấp 1 - Đơn hàng Lớn / Chiết khấu Sâu (Manager Thẩm định)",
+      "minAmount": 50000000,
+      "maxAmount": 100000000000,
+      "minDiscountRate": 0,
+      "maxDiscountRate": 100,
+      "stepOrder": 1,
+      "requiredRoleId": 2,
+      "roleName": "Sales Manager",
+      "description": "Bước 1: Trưởng phòng thẩm định kỹ thuật và chiết khấu",
+      "isActive": true
+    },
+    {
+      "ruleId": 3,
+      "ruleName": "Luật Duyệt Cấp 2 - Phê duyệt Tối cao (Giám đốc / Kế toán trưởng)",
+      "minAmount": 50000000,
+      "maxAmount": 100000000000,
+      "minDiscountRate": 10,
+      "maxDiscountRate": 100,
+      "stepOrder": 2,
+      "requiredRoleId": 3,
+      "roleName": "Director / Finance",
+      "description": "Bước 2: Giám đốc phê duyệt các báo giá >= 50 triệu hoặc chiết khấu >= 10%",
+      "isActive": true
+    }
+  ],
+  "quotes": [
+    {
+      "quoteId": 1,
+      "quoteCode": "BG-2026-0001",
+      "versionNumber": 1,
+      "parentQuoteId": null,
+      "opportunityId": 3,
+      "opportunityName": "Triển khai Module CRM Tùy biến MISA",
+      "accountId": 3,
+      "companyName": "Công ty TNHH Giải pháp Phần mềm MISA",
+      "taxCode": "0102123456",
+      "tier": "GOLD",
+      "createdBy": 1,
+      "creatorName": "Ngô Công Tuấn Anh",
+      "subTotal": 37000000,
+      "discountRate": 5,
+      "discountAmount": 1850000,
+      "taxRate": 10,
+      "taxAmount": 3515000,
+      "finalAmount": 38665000,
+      "grossProfit": 13150000,
+      "grossMarginRate": 37.4,
+      "status": "REVISED",
+      "currentApprovalStep": 0,
+      "totalApprovalSteps": 1,
+      "validUntil": "2026-11-22",
+      "rejectReason": null,
+      "revisionNotes": "Chiet khau 5% khong phu hop voi khach hang GOLD tier, de nghi dieu chinh xuong 3% va bo sung them dich vu tu van (CONSULT-IT-HR).",
+      "createdAt": "2026-10-23T06:45:13.645Z",
+      "updatedAt": "2026-10-23T14:30:36.996Z"
+    },
+    {
+      "quoteId": 2,
+      "quoteCode": "BG-2026-0002",
+      "versionNumber": 1,
+      "parentQuoteId": null,
+      "opportunityId": 3,
+      "opportunityName": "Triển khai Module CRM Tùy biến MISA",
+      "accountId": 3,
+      "companyName": "Công ty TNHH Giải pháp Phần mềm MISA",
+      "taxCode": "0102123456",
+      "tier": "GOLD",
+      "createdBy": 3,
+      "creatorName": "Trần Thị Bích Ngọc",
+      "subTotal": 37000000,
+      "discountRate": 5,
+      "discountAmount": 1850000,
+      "taxRate": 10,
+      "taxAmount": 3515000,
+      "finalAmount": 38665000,
+      "grossProfit": 13150000,
+      "grossMarginRate": 37.4,
+      "status": "REJECTED",
+      "currentApprovalStep": 0,
+      "totalApprovalSteps": 1,
+      "validUntil": "2026-11-22",
+      "rejectReason": "Chien luoc kinh doanh thay doi, khong tien hanh hop tac voi MISA trong Q4/2026. Luu ho so kiem toan.",
+      "revisionNotes": null,
+      "createdAt": "2026-10-23T07:05:29.259Z",
+      "updatedAt": "2026-10-23T14:30:56.917Z"
+    },
+    {
+      "quoteId": 3,
+      "quoteCode": "BG-2026-0003",
+      "versionNumber": 1,
+      "parentQuoteId": null,
+      "opportunityId": 2,
+      "opportunityName": "Gói Giám sát SOC 24/7 Nhà máy VinFast Hải Phòng",
+      "accountId": 2,
+      "companyName": "Tập đoàn Vingroup - VinFast",
+      "taxCode": "0108922119",
+      "tier": "PLATINUM",
+      "createdBy": 1,
+      "creatorName": "Ngô Công Tuấn Anh",
+      "subTotal": 248250000,
+      "discountRate": 15,
+      "discountAmount": 37237500,
+      "taxRate": 10,
+      "taxAmount": 21101250,
+      "finalAmount": 232113750,
+      "grossProfit": 86012500,
+      "grossMarginRate": 40.8,
+      "status": "DRAFT",
+      "currentApprovalStep": 0,
+      "totalApprovalSteps": 0,
+      "validUntil": "2026-11-22",
+      "rejectReason": null,
+      "revisionNotes": null,
+      "createdAt": "2026-10-23T13:28:11.955Z",
+      "updatedAt": "2026-10-23T13:28:11.955Z"
+    },
+    {
+      "quoteId": 4,
+      "quoteCode": "BG-2026-0004",
+      "versionNumber": 1,
+      "parentQuoteId": null,
+      "opportunityId": 2,
+      "opportunityName": "Gói Giám sát SOC 24/7 Nhà máy VinFast Hải Phòng",
+      "accountId": 2,
+      "companyName": "Tập đoàn Vingroup - VinFast",
+      "taxCode": "0108922119",
+      "tier": "PLATINUM",
+      "createdBy": 1,
+      "creatorName": "Ngô Công Tuấn Anh",
+      "subTotal": 248250000,
+      "discountRate": 15,
+      "discountAmount": 37237500,
+      "taxRate": 10,
+      "taxAmount": 21101250,
+      "finalAmount": 232113750,
+      "grossProfit": 86012500,
+      "grossMarginRate": 40.8,
+      "status": "CONTRACT_GENERATED",
+      "currentApprovalStep": 0,
+      "totalApprovalSteps": 2,
+      "validUntil": "2026-11-22",
+      "rejectReason": null,
+      "revisionNotes": null,
+      "createdAt": "2026-10-23T13:59:48.232Z",
+      "updatedAt": "2026-10-23T13:59:48.341Z"
+    },
+    {
+      "quoteId": 5,
+      "quoteCode": "BG-2026-0001",
+      "versionNumber": 2,
+      "parentQuoteId": 1,
+      "opportunityId": 3,
+      "opportunityName": "Triển khai Module CRM Tùy biến MISA",
+      "accountId": 3,
+      "companyName": "Công ty TNHH Giải pháp Phần mềm MISA",
+      "taxCode": "0102123456",
+      "tier": "GOLD",
+      "createdBy": 1,
+      "creatorName": "Ngô Công Tuấn Anh",
+      "subTotal": 37000000,
+      "discountRate": 5,
+      "discountAmount": 1850000,
+      "taxRate": 10,
+      "taxAmount": 3515000,
+      "finalAmount": 38665000,
+      "grossProfit": 13150000,
+      "grossMarginRate": 37.4,
+      "status": "PENDING_L1",
+      "currentApprovalStep": 1,
+      "totalApprovalSteps": 1,
+      "validUntil": "2026-11-22",
+      "rejectReason": null,
+      "revisionNotes": null,
+      "createdAt": "2026-10-23T14:30:36.997Z",
+      "updatedAt": "2026-10-23T14:30:56.817Z"
+    }
+  ],
+  "quoteDetails": [
+    {
+      "detailId": 1,
+      "quoteId": 1,
+      "productId": 1,
+      "productName": "Máy chủ Đám mây Cloud Dedicated 32 vCPU / 64GB RAM",
+      "sku": "SRV-CLOUD-01",
+      "unit": "Tháng",
+      "quantity": 2,
+      "snapshotUnitPrice": 18500000,
+      "snapshotCostPrice": 11000000,
+      "lineDiscountRate": 0,
+      "lineDiscountAmount": 0,
+      "lineTotal": 37000000
+    },
+    {
+      "detailId": 2,
+      "quoteId": 2,
+      "productId": 1,
+      "productName": "Máy chủ Đám mây Cloud Dedicated 32 vCPU / 64GB RAM",
+      "sku": "SRV-CLOUD-01",
+      "unit": "Tháng",
+      "quantity": 2,
+      "snapshotUnitPrice": 18500000,
+      "snapshotCostPrice": 11000000,
+      "lineDiscountRate": 0,
+      "lineDiscountAmount": 0,
+      "lineTotal": 37000000
+    },
+    {
+      "detailId": 3,
+      "quoteId": 3,
+      "productId": 2,
+      "productName": "Dịch vụ Giám sát An toàn Thông tin SOC 24/7 Enterprise",
+      "sku": "SEC-SOC-01",
+      "unit": "Tháng",
+      "quantity": 3,
+      "snapshotUnitPrice": 45000000,
+      "snapshotCostPrice": 25000000,
+      "lineDiscountRate": 5,
+      "lineDiscountAmount": 6750000,
+      "lineTotal": 128250000
+    },
+    {
+      "detailId": 4,
+      "quoteId": 3,
+      "productId": 3,
+      "productName": "Bản quyền Phần mềm ERP B2B (Gói 50 Named Users)",
+      "sku": "ERP-LIC-50",
+      "unit": "Gói/Năm",
+      "quantity": 1,
+      "snapshotUnitPrice": 120000000,
+      "snapshotCostPrice": 50000000,
+      "lineDiscountRate": 0,
+      "lineDiscountAmount": 0,
+      "lineTotal": 120000000
+    },
+    {
+      "detailId": 5,
+      "quoteId": 4,
+      "productId": 2,
+      "productName": "Dịch vụ Giám sát An toàn Thông tin SOC 24/7 Enterprise",
+      "sku": "SEC-SOC-01",
+      "unit": "Tháng",
+      "quantity": 3,
+      "snapshotUnitPrice": 45000000,
+      "snapshotCostPrice": 25000000,
+      "lineDiscountRate": 5,
+      "lineDiscountAmount": 6750000,
+      "lineTotal": 128250000
+    },
+    {
+      "detailId": 6,
+      "quoteId": 4,
+      "productId": 3,
+      "productName": "Bản quyền Phần mềm ERP B2B (Gói 50 Named Users)",
+      "sku": "ERP-LIC-50",
+      "unit": "Gói/Năm",
+      "quantity": 1,
+      "snapshotUnitPrice": 120000000,
+      "snapshotCostPrice": 50000000,
+      "lineDiscountRate": 0,
+      "lineDiscountAmount": 0,
+      "lineTotal": 120000000
+    },
+    {
+      "detailId": 7,
+      "quoteId": 5,
+      "productId": 1,
+      "productName": "Máy chủ Đám mây Cloud Dedicated 32 vCPU / 64GB RAM",
+      "sku": "SRV-CLOUD-01",
+      "unit": "Tháng",
+      "quantity": 2,
+      "snapshotUnitPrice": 18500000,
+      "snapshotCostPrice": 11000000,
+      "lineDiscountRate": 0,
+      "lineDiscountAmount": 0,
+      "lineTotal": 37000000
+    }
+  ],
+  "approvalLogs": [
+    {
+      "logId": 1,
+      "quoteId": 1,
+      "approverId": 1,
+      "approverName": "Ngô Công Tuấn Anh",
+      "approverRole": "SALES",
+      "stepNumber": 0,
+      "action": "SUBMIT",
+      "comments": "Sales nộp duyệt báo giá. Báo giá nằm trong hạn mức tiêu chuẩn (< 50 triệu và chiết khấu < 10%). Chỉ cần 1 CẤP DUYỆT bởi Trưởng phòng Kinh doanh.",
+      "actionDate": "2026-10-23T06:45:13.660Z"
+    },
+    {
+      "logId": 2,
+      "quoteId": 2,
+      "approverId": 3,
+      "approverName": "Trần Thị Bích Ngọc",
+      "approverRole": "MANAGER",
+      "stepNumber": 0,
+      "action": "SUBMIT",
+      "comments": "Sales nộp duyệt báo giá. Báo giá nằm trong hạn mức tiêu chuẩn (< 50 triệu và chiết khấu < 10%). Chỉ cần 1 CẤP DUYỆT bởi Trưởng phòng Kinh doanh.",
+      "actionDate": "2026-10-23T07:05:29.311Z"
+    },
+    {
+      "logId": 3,
+      "quoteId": 4,
+      "approverId": 1,
+      "approverName": "Ngô Công Tuấn Anh",
+      "approverRole": "SALES",
+      "stepNumber": 0,
+      "action": "SUBMIT",
+      "comments": "Sales nộp duyệt báo giá. Báo giá có giá trị lớn (232.113.750 đ) hoặc chiết khấu cao (15%). Kích hoạt quy trình duyệt 2 CẤP TUẦN TỰ: Trưởng phòng KD thẩm định -> Giám đốc phê duyệt chốt.",
+      "actionDate": "2026-10-23T13:59:48.319Z"
+    },
+    {
+      "logId": 4,
+      "quoteId": 4,
+      "approverId": 3,
+      "approverName": "Trần Thị Bích Ngọc",
+      "approverRole": "MANAGER",
+      "stepNumber": 1,
+      "action": "APPROVE",
+      "comments": "Đã thẩm định hồ sơ kỹ thuật và năng lực đối tác VinFast. Đề xuất Giám đốc duyệt mức chiết khấu 15%.",
+      "actionDate": "2026-10-23T13:59:48.328Z"
+    },
+    {
+      "logId": 5,
+      "quoteId": 4,
+      "approverId": 4,
+      "approverName": "TS. Trần Vĩnh Đức",
+      "approverRole": "DIRECTOR",
+      "stepNumber": 2,
+      "action": "APPROVE",
+      "comments": "Đồng ý phê duyệt chính sách chiết khấu 15% cho khách hàng chiến lược VinFast. Yêu cầu xúc tiến ký kết Hợp đồng kinh tế.",
+      "actionDate": "2026-10-23T13:59:48.337Z"
+    },
+    {
+      "logId": 6,
+      "quoteId": 1,
+      "approverId": 3,
+      "approverName": "Trần Thị Bích Ngọc",
+      "approverRole": "MANAGER",
+      "stepNumber": 1,
+      "action": "REQUEST_REVISION",
+      "comments": "YÊU CẦU ĐIỀU CHỈNH: Chiet khau 5% khong phu hop voi khach hang GOLD tier, de nghi dieu chinh xuong 3% va bo sung them dich vu tu van (CONSULT-IT-HR).",
+      "actionDate": "2026-10-23T14:30:21.618Z"
+    },
+    {
+      "logId": 7,
+      "quoteId": 5,
+      "approverId": 1,
+      "approverName": "Ngô Công Tuấn Anh",
+      "approverRole": "SALES",
+      "stepNumber": 0,
+      "action": "SUBMIT",
+      "comments": "Khởi tạo phiên bản điều chỉnh V2 từ bản V1.",
+      "actionDate": "2026-10-23T14:30:36.998Z"
+    },
+    {
+      "logId": 8,
+      "quoteId": 5,
+      "approverId": 1,
+      "approverName": "Ngô Công Tuấn Anh",
+      "approverRole": "SALES",
+      "stepNumber": 0,
+      "action": "SUBMIT",
+      "comments": "Sales nộp duyệt báo giá. Báo giá nằm trong hạn mức tiêu chuẩn (< 50 triệu và chiết khấu < 10%). Chỉ cần 1 CẤP DUYỆT bởi Trưởng phòng Kinh doanh.",
+      "actionDate": "2026-10-23T14:30:56.817Z"
+    },
+    {
+      "logId": 9,
+      "quoteId": 2,
+      "approverId": 3,
+      "approverName": "Trần Thị Bích Ngọc",
+      "approverRole": "MANAGER",
+      "stepNumber": 1,
+      "action": "REJECT",
+      "comments": "TỪ CHỐI BÁO GIÁ: Chien luoc kinh doanh thay doi, khong tien hanh hop tac voi MISA trong Q4/2026. Luu ho so kiem toan.",
+      "actionDate": "2026-10-23T14:30:56.917Z"
+    }
+  ],
+  "contracts": [
+    {
+      "contractId": 1,
+      "contractCode": "HD-2026-0004",
+      "quoteId": 4,
+      "quoteCode": "BG-2026-0004",
+      "versionNumber": 1,
+      "companyName": "Tập đoàn Vingroup - VinFast",
+      "taxCode": "0108922119",
+      "signerId": 4,
+      "signerName": "TS. Trần Vĩnh Đức",
+      "signerRole": "DIRECTOR",
+      "signedDate": "2026-10-23",
+      "effectiveDate": "2026-10-23",
+      "totalContractValue": 232113750,
+      "paymentTerms": "Thanh toán làm 03 đợt: Đợt 1 đặt cọc 30% khi ký Hợp đồng, Đợt 2 thanh toán 50% sau nghiệm thu hệ thống, Đợt 3 quyết toán 20% trong 15 ngày.",
+      "status": "SIGNED",
+      "createdAt": "2026-10-23T13:59:48.341Z"
+    }
+  ],
+  "approvalDelegations": []
+}

@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>B2B-SAMS: Hệ thống B2B CRM & Phê duyệt Báo giá Đa cấp (HUST GR2)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- SIDEBAR NAVIGATION -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <span class="logo-icon">🏢</span>
+        </div>
+        <div class="brand-text">
+          <h2>B2B-SAMS</h2>
+          <span class="badge badge-primary">HUST GR2</span>
+        </div>
+      </div>
+
+      <div class="student-info-card">
+        <div class="avatar-ring">👨‍🎓</div>
+        <div class="info-content">
+          <p class="name">Ngô Công Tuấn Anh</p>
+          <p class="sub">MSSV: 20235645 • Việt Nhật K68</p>
+          <p class="advisor">GVHD: TS. Trần Vĩnh Đức</p>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">📊</span>
+          <span class="nav-label">Dashboard & Pipeline</span>
+        </button>
+        <button class="nav-item" data-tab="quotes">
+          <span class="nav-icon">📑</span>
+          <span class="nav-label">Danh sách Báo giá</span>
+          <span class="badge badge-info" id="quotes-count-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="create-quote">
+          <span class="nav-icon">✨</span>
+          <span class="nav-label">Lập Báo giá Mới</span>
+        </button>
+        <button class="nav-item" data-tab="approval-desk">
+          <span class="nav-icon">⚖️</span>
+          <span class="nav-label">Bàn Phê duyệt</span>
+          <span class="badge badge-warning" id="pending-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="contracts">
+          <span class="nav-icon">📜</span>
+          <span class="nav-label">Hợp đồng B2B</span>
+          <span class="badge badge-success" id="contracts-count-badge">0</span>
+        </button>
+        <button class="nav-item" data-tab="rules-matrix">
+          <span class="nav-icon">⚙️</span>
+          <span class="nav-label">Ma trận Luật duyệt</span>
+        </button>
+        <button class="nav-item special-tab" data-tab="scenarios">
+          <span class="nav-icon">🧪</span>
+          <span class="nav-label">Kịch bản Kiểm chứng PoC</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-reset-db" class="btn-ghost btn-sm" title="Hoàn nguyên dữ liệu demo ban đầu">
+          🔄 Reset Dữ liệu Demo
+        </button>
+        <div class="version-tag">Phiên bản: PoC v2.0 (Dynamic Engine)</div>
+      </div>
+    </aside>
+
+    <!-- MAIN APP CONTENT -->
+    <main class="main-content">
+      <!-- TOPBAR / ROLE SWITCHER -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="current-view-title">Dashboard & Tổng quan Pipeline</h1>
+          <p class="subtitle" id="current-view-desc">Theo dõi dòng tiền, cơ hội bán hàng B2B và tiến độ phê duyệt đa cấp</p>
+        </div>
+
+        <div class="topbar-right">
+          <!-- INSTANT ROLE SWITCHER -->
+          <div class="role-switcher-card">
+            <span class="role-label">Đang đóng vai (RBAC):</span>
+            <div class="select-wrapper">
+              <select id="select-role-user">
+                <!-- Dynamically filled with users -->
+              </select>
+            </div>
+            <div class="current-role-badge" id="current-role-tag">Sales Executive</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- VIEW PANELS -->
+      <div class="content-body">
+        
+        <!-- 1. TAB: DASHBOARD -->
+        <section id="panel-dashboard" class="tab-panel active">
+          <!-- METRICS CARDS -->
+          <div class="metrics-grid">
+            <div class="metric-card card-glow-indigo">
+              <div class="metric-header">
+                <span class="metric-title">Tổng giá trị Pipeline</span>
+                <span class="metric-icon">💰</span>
+              </div>
+              <div class="metric-value" id="stat-pipeline-value">0 đ</div>
+              <div class="metric-footer">Báo giá đang xử lý & đã duyệt</div>
+            </div>
+
+            <div class="metric-card card-glow-amber">
+              <div class="metric-header">
+                <span class="metric-title">Chờ duyệt Cấp 1 (Manager)</span>
+                <span class="metric-icon">⏳</span>
+              </div>
+              <div class="metric-value" id="stat-pending-l1">0</div>
+              <div class="metric-footer">Báo giá đang chờ Trưởng phòng</div>
+            </div>
+
+            <div class="metric-card card-glow-rose">
+              <div class="metric-header">
+                <span class="metric-title">Chờ duyệt Cấp 2 (Director)</span>
+                <span class="metric-icon">👑</span>
+              </div>
+              <div class="metric-value" id="stat-pending-l2">0</div>
+              <div class="metric-footer">Đơn hàng lớn & chiết khấu sâu</div>
+            </div>
+
+            <div class="metric-card card-glow-emerald">
+              <div class="metric-header">
+                <span class="metric-title">Giá trị Hợp đồng đã Ký</span>
+                <span class="metric-icon">🤝</span>
+              </div>
+              <div class="metric-value" id="stat-contract-value">0 đ</div>
+              <div class="metric-footer">Đã chuyển thành Hợp đồng B2B</div>
+            </div>
+          </div>
+
+          <!-- RECENT QUOTES & QUICK PIPELINE -->
+          <div class="dashboard-grid">
+            <div class="card glass-card span-8">
+              <div class="card-header">
+                <h3>Báo giá Cần chú ý Gần đây</h3>
+                <button class="btn btn-secondary btn-sm" onclick="switchTab('quotes')">Xem tất cả</button>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mã Báo giá</th>
+                      <th>Khách hàng B2B</th>
+                      <th>Giá trị Cuối</th>
+                      <th>Chiết khấu</th>
+                      <th>Trạng thái</th>
+                      <th>Bước duyệt</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-recent-quotes">
+                    <!-- Loaded dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card glass-card span-4">
+              <div class="card-header">
+                <h3>Động cơ Luật duyệt Hiện hành</h3>
+                <span class="badge badge-success">Active</span>
+              </div>
+              <div class="rules-summary-list" id="dashboard-rules-summary">
+                <!-- Dynamically filled -->
+              </div>
+              <div class="card-footer-action">
+                <button class="btn btn-primary btn-sm btn-block" onclick="switchTab('rules-matrix')">
+                  Cấu hình Luật duyệt
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. TAB: QUOTE LIST -->
+        <section id="panel-quotes" class="tab-panel">
+          <div class="card glass-card">
+            <div class="card-header">
+              <div>
+                <h3>Danh sách Báo giá B2B</h3>
+                <p class="text-muted">Quản lý toàn bộ báo giá, kiểm soát phiên bản (Versioning) và đóng băng giá</p>
+              </div>
+              <div class="header-actions">
+                <button class="btn btn-primary" onclick="switchTab('create-quote')">
+                  ➕ Lập Báo giá Mới
+                </button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã Báo giá</th>
+                    <th>Phiên bản</th>
+                    <th>Doanh nghiệp Đối tác</th>
+                    <th>Người lập (Sales)</th>
+                    <th>Tổng tiền (VAT)</th>
+                    <th>Chiết khấu</th>
+                    <th>Gross Margin</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="quotes-table-body">
+                  <!-- Loaded dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. TAB: CREATE QUOTE (WITH PRICE FREEZING & LIVE RULES CHECK) -->
+        <section id="panel-create-quote" class="tab-panel">
+          <div class="card glass-card form-layout">
+            <div class="card-header">
+              <div>
+                <h3>Lập Báo giá B2B Mới (Quote Creation)</h3>
+                <p class="text-muted">Đơn giá niêm yết sẽ được <strong>ĐÓNG BĂNG (Price Freezing)</strong> vào chi tiết báo giá để bảo đảm dữ liệu lịch sử.</p>
+              </div>
+            </div>
+
+            <form id="form-create-quote">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="quote-account">Khách hàng Doanh nghiệp (Account) *</label>
+                  <select id="quote-account" required>
+                    <!-- Options loaded dynamically -->
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="quote-opportunity">Cơ hội Bán hàng (Opportunity)</label>
+                  <select id="quote-opportunity">
+                    <!-- Options loaded dynamically -->
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="quote-valid-days">Thời hạn hiệu lực (Ngày)</label>
+                  <input type="number" id="quote-valid-days" value="30" min="7" max="90">
+                </div>
+              </div>
+
+              <!-- PRODUCT LINE ITEMS -->
+              <div class="items-section">
+                <div class="items-header">
+                  <h4>Danh sách Mặt hàng / Dịch vụ B2B</h4>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-add-item">
+                    ➕ Thêm Mặt hàng
+                  </button>
+                </div>
+
+                <table class="items-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 38%;">Sản phẩm / Dịch vụ</th>
+                      <th style="width: 18%;">Đơn giá niêm yết</th>
+                      <th style="width: 12%;">Số lượng</th>
+                      <th style="width: 12%;">CK Dòng (%)</th>
+                      <th style="width: 15%;">Thành tiền (Snapshot)</th>
+                      <th style="width: 5%;">Xóa</th>
+                    </tr>
+                  </thead>
+                  <tbody id="quote-items-tbody">
+                    <!-- Rows added dynamically -->
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- FINANCIAL SUMMARY & LIVE EVALUATION -->
+              <div class="quote-summary-grid">
+                <!-- LIVE RULE PREVIEW -->
+                <div class="live-rule-box">
+                  <div class="box-header">
+                    <span>⚡ Dự báo Luồng Phê duyệt (Approval Preview)</span>
+                    <span class="badge badge-info" id="rule-preview-badge">Đang tính toán</span>
+                  </div>
+                  <p id="rule-preview-explanation">Nhập thông tin sản phẩm và chiết khấu để hệ thống đánh giá theo Ma trận Luật động.</p>
+                  <div class="steps-indicator" id="rule-steps-indicator">
+                    <!-- Visualized approval steps -->
+                  </div>
+                </div>
+
+                <!-- TOTALS BREAKDOWN -->
+                <div class="totals-box">
+                  <div class="total-row">
+                    <span>Tổng tiền hàng (SubTotal):</span>
+                    <strong id="calc-subtotal">0 đ</strong>
+                  </div>
+                  <div class="total-row form-inline">
+                    <label for="quote-general-discount">Chiết khấu chung đơn hàng (%):</label>
+                    <input type="number" id="quote-general-discount" value="0" min="0" max="50" step="0.5">
+                  </div>
+                  <div class="total-row text-danger">
+                    <span>Số tiền giảm trừ:</span>
+                    <strong id="calc-discount-amt">-0 đ</strong>
+                  </div>
+                  <div class="total-row">
+                    <span>Thuế GTGT VAT (10%):</span>
+                    <strong id="calc-tax-amt">0 đ</strong>
+                  </div>
+                  <div class="total-row grand-total">
+                    <span>Tổng thanh toán cuối cùng:</span>
+                    <strong id="calc-final-amt">0 đ</strong>
+                  </div>
+                  <div class="total-row margin-row">
+                    <span>Lợi nhuận gộp ước tính (Gross Margin):</span>
+                    <strong id="calc-margin-amt">0%</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" onclick="switchTab('quotes')">Hủy bỏ</button>
+                <button type="submit" class="btn btn-primary btn-lg">💾 Lưu Báo giá Bản nháp (Save Draft)</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 4. TAB: APPROVAL DESK (ROLE-BASED APPROVAL HUB) -->
+        <section id="panel-approval-desk" class="tab-panel">
+          <div class="card glass-card">
+            <div class="card-header">
+              <div>
+                <h3>Bàn Thẩm định & Phê duyệt Báo giá (Approval Desk)</h3>
+                <p class="text-muted" id="approval-desk-role-notice">
+                  Đang lọc các báo giá nằm trong thẩm quyền của vai trò hiện tại
+                </p>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã Báo giá</th>
+                    <th>Khách hàng</th>
+                    <th>Người lập (Sales)</th>
+                    <th>Tổng giá trị</th>
+                    <th>Chiết khấu</th>
+                    <th>Gross Margin</th>
+                    <th>Cấp duyệt</th>
+                    <th>Thao tác Thẩm định</th>
+                  </tr>
+                </thead>
+                <tbody id="approval-table-body">
+                  <!-- Loaded dynamically based on logged in role -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. TAB: CONTRACTS -->
+        <section id="panel-contracts" class="tab-panel">
+          <div class="card glass-card">
+            <div class="card-header">
+              <div>
+                <h3>Hợp đồng Kinh tế B2B (Contracts)</h3>
+                <p class="text-muted">Các hợp đồng chính thức được sinh từ Báo giá đã được phê duyệt 100%</p>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Số Hợp đồng</th>
+                    <th>Mã Báo giá gốc</th>
+                    <th>Doanh nghiệp Đối tác</th>
+                    <th>Người đại diện Ký</th>
+                    <th>Ngày ký</th>
+                    <th>Tổng Giá trị Hợp đồng</th>
+                    <th>Trạng thái</th>
+                    <th>Xem Văn bản</th>
+                  </tr>
+                </thead>
+                <tbody id="contracts-table-body">
+                  <!-- Loaded dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. TAB: RULES MATRIX (ADMIN CONFIGURATION) -->
+        <section id="panel-rules-matrix" class="tab-panel">
+          <div class="card glass-card">
+            <div class="card-header">
+              <div>
+                <h3>Cấu hình Ma trận Luật Phê duyệt Động (Approval Rules Matrix)</h3>
+                <p class="text-muted">Admin có thể thay đổi các ngưỡng giá trị và chiết khấu. Động cơ sẽ tự động áp dụng luật mới ngay lập tức mà không cần sửa code.</p>
+              </div>
+              <div id="admin-only-notice" class="badge badge-warning">Quyền Admin</div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Tên Quy tắc</th>
+                    <th>Ngưỡng Tiền (Min - Max)</th>
+                    <th>Ngưỡng Chiết khấu (%)</th>
+                    <th>Cấp duyệt</th>
+                    <th>Vai trò Duyệt</th>
+                    <th>Trạng thái</th>
+                    <th>Cập nhật Ngưỡng</th>
+                  </tr>
+                </thead>
+                <tbody id="rules-table-body">
+                  <!-- Loaded dynamically -->
+                </tbody>
+              </table>
+            </div>
+
+            <!-- LIVE RULE TESTER -->
+            <div class="rule-tester-card">
+              <h4>🧪 Công cụ Kiểm tra Thử nghiệm Động cơ Luật (Rule Engine Tester)</h4>
+              <p class="text-muted">Nhập giá trị tiền và chiết khấu để kiểm tra động cơ phân luồng như thế nào:</p>
+              <div class="tester-inputs">
+                <div class="form-group">
+                  <label>Tổng giá trị dự kiến (VNĐ):</label>
+                  <input type="number" id="test-rule-amount" value="35000000" step="5000000">
+                </div>
+                <div class="form-group">
+                  <label>Tỷ lệ chiết khấu (%):</label>
+                  <input type="number" id="test-rule-discount" value="8" min="0" max="50">
+                </div>
+                <button type="button" class="btn btn-secondary" id="btn-run-rule-test">
+                  Kiểm tra Động cơ
+                </button>
+              </div>
+              <div class="tester-result" id="tester-result-box" style="display: none;">
+                <!-- Result displayed dynamically -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. TAB: SCENARIO TEST LAB (DEMO PO-C FOR TEACHER/COMMITTEE) -->
+        <section id="panel-scenarios" class="tab-panel">
+          <div class="card glass-card">
+            <div class="card-header">
+              <div>
+                <h3>Phòng Thí nghiệm Kịch bản Kiểm chứng (PoC Guided Scenarios)</h3>
+                <p class="text-muted">Thực hiện 1-Click để kiểm chứng các tình huống nghiệp vụ phức tạp trước Giảng viên Hướng dẫn:</p>
+              </div>
+            </div>
+
+            <div class="scenarios-grid">
+              <!-- SCENARIO 1 -->
+              <div class="scenario-card">
+                <div class="scenario-badge badge-info">Kịch bản 1</div>
+                <h4>Đơn hàng Tiêu chuẩn (Duyệt 1 Cấp)</h4>
+                <p>Tạo báo giá 37.000.000 đ với chiết khấu 5% (< 50tr & < 10%). Động cơ tự động phân luồng 1 cấp duy nhất gửi Trưởng phòng duyệt.</p>
+                <button class="btn btn-primary btn-sm btn-block" onclick="runScenario(1)">
+                  ⚡ Chạy Kịch bản 1
+                </button>
+              </div>
+
+              <!-- SCENARIO 2 -->
+              <div class="scenario-card">
+                <div class="scenario-badge badge-warning">Kịch bản 2</div>
+                <h4>Đơn hàng Lớn / CK Sâu (Duyệt 2 Cấp)</h4>
+                <p>Tạo báo giá 270.000.000 đ hoặc chiết khấu 15%. Động cơ tự động yêu cầu duyệt 2 cấp tuần tự: Manager thẩm định -> Giám đốc chốt.</p>
+                <button class="btn btn-warning btn-sm btn-block" onclick="runScenario(2)">
+                  ⚡ Chạy Kịch bản 2
+                </button>
+              </div>
+
+              <!-- SCENARIO 3 -->
+              <div class="scenario-card">
+                <div class="scenario-badge badge-purple">Kịch bản 3</div>
+                <h4>Yêu cầu Chỉnh sửa & Sinh Phiên bản V2</h4>
+                <p>Manager bấm "Yêu cầu chỉnh sửa", Sales tạo phiên bản sửa đổi V2 (ParentQuoteID liên kết V1). Lưu vết đàm phán.</p>
+                <button class="btn btn-secondary btn-sm btn-block" onclick="runScenario(3)">
+                  ⚡ Chạy Kịch bản 3
+                </button>
+              </div>
+
+              <!-- SCENARIO 4 -->
+              <div class="scenario-card">
+                <div class="scenario-badge badge-danger">Kịch bản 4</div>
+                <h4>Từ chối Báo giá & Bắt buộc Lý do</h4>
+                <p>Người duyệt từ chối báo giá và bắt buộc phải nhập lý do giải trình kiểm toán. Báo giá bị khóa vĩnh viễn.</p>
+                <button class="btn btn-danger btn-sm btn-block" onclick="runScenario(4)">
+                  ⚡ Chạy Kịch bản 4
+                </button>
+              </div>
+
+              <!-- SCENARIO 5 -->
+              <div class="scenario-card">
+                <div class="scenario-badge badge-success">Kịch bản 5</div>
+                <h4>Kiểm chứng Đóng băng Giá (Price Freezing)</h4>
+                <p>Tăng giá niêm yết trong danh mục và chứng minh các báo giá đã lập trong quá khứ không bị sai lệch số liệu.</p>
+                <button class="btn btn-success btn-sm btn-block" onclick="runScenario(5)">
+                  ⚡ Chạy Kịch bản 5
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: QUOTE DETAILS & APPROVAL MODAL -->
+  <div class="modal-overlay" id="modal-quote-details">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-quote-code">BG-2026-0001 (Version 1)</h3>
+          <span class="badge" id="modal-quote-status">DRAFT</span>
+        </div>
+        <button class="btn-close" onclick="closeModal('modal-quote-details')">✕</button>
+      </div>
+
+      <div class="modal-body" id="modal-quote-body">
+        <!-- Rendered dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONTRACT PREVIEW -->
+  <div class="modal-overlay" id="modal-contract-preview">
+    <div class="modal-card modal-lg contract-document">
+      <div class="modal-header">
+        <div>
+          <h3>VĂN BẢN HỢP ĐỒNG KINH TẾ B2B CHÍNH THỨC</h3>
+          <span class="badge badge-success" id="contract-modal-code">HD-2026-0001</span>
+        </div>
+        <button class="btn-close" onclick="closeModal('modal-contract-preview')">✕</button>
+      </div>
+      <div class="modal-body" id="modal-contract-body">
+        <!-- Rendered contract text -->
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="window.print()">🖨️ In Hợp đồng / Xuất PDF</button>
+        <button class="btn btn-primary" onclick="closeModal('modal-contract-preview')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
