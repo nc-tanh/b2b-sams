@@ -228,10 +228,10 @@ function renderQuotesTable() {
       <td>
         <div style="display: flex; gap: 6px;">
           <button class="btn btn-secondary btn-sm" onclick="openQuoteDetailsModal(${q.quoteId})">👁️ Xem</button>
-          ${q.status === 'DRAFT' && state.currentUser.roleCode === 'SALES' ? `
+          ${q.status === 'DRAFT' && state.currentUser.userId === q.createdBy ? `
             <button class="btn btn-primary btn-sm" onclick="submitQuoteForApproval(${q.quoteId})">🚀 Gửi duyệt</button>
           ` : ''}
-          ${q.status === 'REVISION_REQUESTED' && state.currentUser.roleCode === 'SALES' ? `
+          ${q.status === 'REVISION_REQUESTED' && state.currentUser.userId === q.createdBy ? `
             <button class="btn btn-warning btn-sm" onclick="createNewRevision(${q.quoteId})">📝 Tạo V${q.versionNumber + 1}</button>
           ` : ''}
         </div>
@@ -310,6 +310,7 @@ async function calculateLiveQuoteTotals() {
   const rows = document.querySelectorAll('#quote-items-tbody tr');
   let subTotal = 0;
   let totalCost = 0;
+  let listTotal = 0;
 
   rows.forEach(r => {
     const select = r.querySelector('.item-product-select');
@@ -325,6 +326,7 @@ async function calculateLiveQuoteTotals() {
 
     subTotal += lineTotal;
     totalCost += costPrice * qty;
+    listTotal += unitPrice * qty;
 
     const lineTotalEl = r.querySelector('.item-line-total');
     if (lineTotalEl) lineTotalEl.innerText = formatVND(lineTotal);
@@ -346,11 +348,15 @@ async function calculateLiveQuoteTotals() {
   document.getElementById('calc-margin-amt').innerText = `${marginRate}% (Lợi nhuận gộp: ${formatVND(grossProfit)})`;
 
   // LIVE RULES ENGINE EVALUATION PREVIEW
+  // BR-10: so ngưỡng với giá trị sau chiết khấu, chưa VAT; BR-11: chiết khấu hiệu dụng tổng (CK dòng + CK chung)
+  const effectiveDiscountRate = listTotal > 0
+    ? Math.round(((listTotal - afterDiscount) / listTotal) * 10000) / 100
+    : 0;
   try {
     const evalRes = await fetch(`${API_BASE}/rules/evaluate-test`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: finalAmt, discountRate: generalDiscountRate })
+      body: JSON.stringify({ amount: Math.round(afterDiscount), discountRate: effectiveDiscountRate })
     }).then(r => r.json());
 
     const badge = document.getElementById('rule-preview-badge');
@@ -358,7 +364,7 @@ async function calculateLiveQuoteTotals() {
     const stepsBox = document.getElementById('rule-steps-indicator');
 
     badge.className = `badge ${evalRes.isMultiLevel ? 'badge-warning' : 'badge-success'}`;
-    badge.innerText = evalRes.isMultiLevel ? 'Duyệt 2 Cấp (Manager & Director)' : 'Duyệt 1 Cấp (Manager)';
+    badge.innerText = `Duyệt ${evalRes.totalSteps} Cấp (${evalRes.applicableSteps.map(s => s.roleName).join(' → ')})`;
     expl.innerText = evalRes.explanation;
 
     stepsBox.innerHTML = evalRes.applicableSteps.map((s, idx) => `
@@ -432,16 +438,13 @@ function renderApprovalDesk() {
 
   roleNotice.innerHTML = `Đang đăng nhập với vai trò: <strong>${state.currentUser.fullName} (${userRole})</strong>. `;
 
-  let pendingQuotes = [];
-  if (userRole === 'MANAGER') {
-    pendingQuotes = state.quotes.filter(q => q.status === 'PENDING_L1');
-    roleNotice.innerHTML += `Hiển thị các báo giá đang chờ <strong>Trưởng phòng Kinh doanh thẩm định Cấp 1</strong>.`;
-  } else if (userRole === 'DIRECTOR') {
-    pendingQuotes = state.quotes.filter(q => q.status === 'PENDING_L2' || q.status === 'PENDING_L1');
-    roleNotice.innerHTML += `Hiển thị các báo giá đang chờ <strong>Giám đốc / Kế toán trưởng duyệt Cấp 2</strong> (hoặc duyệt vượt cấp).`;
+  // Danh sách do server xác định theo BR-20 → BR-23 (đúng vai trò cấp hiện tại / ủy quyền, không tự duyệt)
+  let pendingQuotes = state.quotes.filter(q => q.canAct);
+  if (userRole === 'MANAGER' || userRole === 'DIRECTOR' || pendingQuotes.length > 0) {
+    roleNotice.innerHTML += `Hiển thị các báo giá đang chờ <strong>bạn</strong> thẩm định theo đúng thẩm quyền (gồm cả ủy quyền nếu có).`;
   } else {
     pendingQuotes = state.quotes.filter(q => ['PENDING_L1', 'PENDING_L2'].includes(q.status));
-    roleNotice.innerHTML += `(Xem chế độ Admin/Sales: Toàn bộ danh sách đang chờ phê duyệt trên hệ thống).`;
+    roleNotice.innerHTML += `(Chế độ chỉ xem: toàn bộ báo giá đang chờ phê duyệt trên hệ thống — bạn không có thẩm quyền duyệt).`;
   }
 
   if (pendingQuotes.length === 0) {
@@ -583,9 +586,8 @@ async function openQuoteDetailsModal(quoteId) {
     `;
     document.getElementById('modal-quote-status').outerHTML = getStatusBadge(q.status);
 
-    const isApproverRole = ['MANAGER', 'DIRECTOR'].includes(state.currentUser.roleCode);
-    const isPendingForMe = (state.currentUser.roleCode === 'MANAGER' && q.status === 'PENDING_L1') ||
-                           (state.currentUser.roleCode === 'DIRECTOR' && (q.status === 'PENDING_L2' || q.status === 'PENDING_L1'));
+    const isPendingForMe = res.canAct === true; // server kiểm tra BR-20 → BR-23
+    const isPendingStatus = ['PENDING_L1', 'PENDING_L2'].includes(q.status);
 
     const body = document.getElementById('modal-quote-body');
     body.innerHTML = `
@@ -692,9 +694,11 @@ async function openQuoteDetailsModal(quoteId) {
           <button class="btn btn-danger" onclick="processApprovalAction(${q.quoteId}, 'REJECT')">❌ Từ chối (Reject)</button>
           <button class="btn btn-warning" onclick="processApprovalAction(${q.quoteId}, 'REQUEST_REVISION')">⚠️ Yêu cầu sửa (Revision)</button>
           <button class="btn btn-success" onclick="processApprovalAction(${q.quoteId}, 'APPROVE')">✅ Phê duyệt (Approve)</button>
-        ` : ''}
+        ` : (isPendingStatus && res.canActReason ? `
+          <span class="text-muted" style="align-self: center; font-size: 0.8rem;">🔒 ${res.canActReason}</span>
+        ` : '')}
 
-        ${q.status === 'APPROVED' && !contract ? `
+        ${q.status === 'APPROVED' && !contract && state.currentUser.roleCode === 'DIRECTOR' ? `
           <button class="btn btn-primary" onclick="generateContractFromQuote(${q.quoteId})">📜 Sinh Hợp đồng B2B Chính thức</button>
         ` : ''}
 
@@ -702,7 +706,7 @@ async function openQuoteDetailsModal(quoteId) {
           <button class="btn btn-primary" onclick="openContractPreviewModal(${contract.contractId})">📜 Xem Hợp đồng đã ký (${contract.contractCode})</button>
         ` : ''}
 
-        ${q.status === 'REVISION_REQUESTED' && state.currentUser.roleCode === 'SALES' ? `
+        ${q.status === 'REVISION_REQUESTED' && state.currentUser.userId === q.createdBy ? `
           <button class="btn btn-warning" onclick="createNewRevision(${q.quoteId})">📝 Khởi tạo Version ${q.versionNumber + 1}</button>
         ` : ''}
 
@@ -817,15 +821,15 @@ function renderRulesMatrix() {
       <td><strong>${r.ruleName}</strong></td>
       <td>
         ${isAdmin ? `
-          <input type="number" value="${r.minAmount}" id="rule-min-${r.ruleId}" style="width: 100px; padding: 4px;"> - 
-          <input type="number" value="${r.maxAmount}" id="rule-max-${r.ruleId}" style="width: 130px; padding: 4px;">
-        ` : `${formatVND(r.minAmount)} - ${r.maxAmount >= 10000000000 ? 'Không giới hạn' : formatVND(r.maxAmount)}`}
+          <input type="number" value="${r.minAmount ?? 0}" id="rule-min-${r.ruleId}" style="width: 100px; padding: 4px;"> -
+          <input type="number" value="${r.maxAmount ?? ''}" placeholder="∞" id="rule-max-${r.ruleId}" style="width: 130px; padding: 4px;">
+        ` : `[${formatVND(r.minAmount)} ; ${r.maxAmount === null || r.maxAmount === undefined ? '∞' : formatVND(r.maxAmount)})`}
       </td>
       <td>
         ${isAdmin ? `
-          <input type="number" value="${r.minDiscountRate}" id="rule-disc-min-${r.ruleId}" style="width: 60px; padding: 4px;">% - 
-          <input type="number" value="${r.maxDiscountRate}" id="rule-disc-max-${r.ruleId}" style="width: 60px; padding: 4px;">%
-        ` : `${r.minDiscountRate}% - ${r.maxDiscountRate}%`}
+          <input type="number" value="${r.minDiscountRate ?? 0}" id="rule-disc-min-${r.ruleId}" style="width: 60px; padding: 4px;">% -
+          <input type="number" value="${r.maxDiscountRate ?? ''}" placeholder="∞" id="rule-disc-max-${r.ruleId}" style="width: 60px; padding: 4px;">%
+        ` : `[${r.minDiscountRate}% ; ${r.maxDiscountRate === null || r.maxDiscountRate === undefined ? '∞' : r.maxDiscountRate + '%'})`}
       </td>
       <td><span class="badge badge-purple">Cấp ${r.stepOrder}</span></td>
       <td><strong>${r.roleName}</strong></td>
@@ -894,12 +898,28 @@ document.getElementById('btn-run-rule-test').addEventListener('click', async () 
 // ==========================================
 // 10. SCENARIOS RUNNER (DEMO PO-C FOR COMMITTEE)
 // ==========================================
+// Gọi API trong kịch bản: báo lỗi ngay nếu server từ chối (không âm thầm bỏ qua)
+async function scenarioApi(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// Mỗi bước trong kịch bản được thực hiện bởi đúng vai trò nghiệp vụ (tuân thủ BR-22: cấm tự duyệt)
+const SCENARIO_USERS = { SALES: 1, MANAGER: 3, DIRECTOR: 4, ADMIN: 5 };
+async function actAs(userId) {
+  await scenarioApi(`${API_BASE}/auth/switch-role/${userId}`, { method: 'POST' });
+}
+
 async function runScenario(scenarioId) {
+  const originalUserId = state.currentUser ? state.currentUser.userId : SCENARIO_USERS.SALES;
   try {
+    await actAs(SCENARIO_USERS.SALES); // Sales lập & nộp báo giá
     if (scenarioId === 1) {
       // Kịch bản 1: Đơn hàng nhỏ < 50tr & CK < 10% -> 1 Cấp
       showToast('Đang chạy Kịch bản 1: Đơn hàng tiêu chuẩn (Duyệt 1 Cấp)...', 'info');
-      const res = await fetch(`${API_BASE}/quotes`, {
+      const res = await scenarioApi(`${API_BASE}/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -908,10 +928,10 @@ async function runScenario(scenarioId) {
           generalDiscountRate: 5,
           items: [{ productId: 1, quantity: 2, lineDiscountRate: 0 }] // 2 x 18.5tr = 37tr
         })
-      }).then(r => r.json());
+      });
 
       // Submit
-      await fetch(`${API_BASE}/quotes/${res.quote.quoteId}/submit`, { method: 'POST' });
+      await scenarioApi(`${API_BASE}/quotes/${res.quote.quoteId}/submit`, { method: 'POST' });
       showToast(`Kịch bản 1 hoàn tất: Báo giá ${res.quote.quoteCode} đã được tạo và kích hoạt luồng duyệt 1 CẤP (Manager)!`, 'success');
       await refreshAllData();
       switchTab('quotes');
@@ -919,7 +939,7 @@ async function runScenario(scenarioId) {
     } else if (scenarioId === 2) {
       // Kịch bản 2: Đơn hàng lớn >= 50tr hoặc CK >= 10% -> 2 Cấp
       showToast('Đang chạy Kịch bản 2: Đơn hàng lớn / CK sâu (Duyệt 2 Cấp)...', 'info');
-      const res = await fetch(`${API_BASE}/quotes`, {
+      const res = await scenarioApi(`${API_BASE}/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -931,10 +951,10 @@ async function runScenario(scenarioId) {
             { productId: 3, quantity: 1, lineDiscountRate: 0 }  // 1 x 120tr
           ]
         })
-      }).then(r => r.json());
+      });
 
       // Submit
-      await fetch(`${API_BASE}/quotes/${res.quote.quoteId}/submit`, { method: 'POST' });
+      await scenarioApi(`${API_BASE}/quotes/${res.quote.quoteId}/submit`, { method: 'POST' });
       showToast(`Kịch bản 2 hoàn tất: Báo giá ${res.quote.quoteCode} đã kích hoạt luồng duyệt 2 CẤP TUẦN TỰ (Manager -> Director)!`, 'warning');
       await refreshAllData();
       switchTab('quotes');
@@ -943,7 +963,7 @@ async function runScenario(scenarioId) {
       // Kịch bản 3: Yêu cầu sửa đổi và sinh Version V2
       showToast('Đang chạy Kịch bản 3: Luồng Yêu cầu Sửa đổi & Sinh Version V2...', 'info');
       // Tạo quote
-      const qRes = await fetch(`${API_BASE}/quotes`, {
+      const qRes = await scenarioApi(`${API_BASE}/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -952,17 +972,19 @@ async function runScenario(scenarioId) {
           generalDiscountRate: 12,
           items: [{ productId: 1, quantity: 3, lineDiscountRate: 0 }]
         })
-      }).then(r => r.json());
+      });
       // Submit
-      await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}/submit`, { method: 'POST' });
+      await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/submit`, { method: 'POST' });
       // Manager yêu cầu sửa
-      await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}/action`, {
+      await actAs(SCENARIO_USERS.MANAGER);
+      await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'REQUEST_REVISION', comments: 'Yêu cầu Sales đàm phán giảm mức chiết khấu xuống dưới 8% trước khi duyệt.' })
       });
-      // Sales sinh bản V2
-      const revRes = await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}/revision`, { method: 'POST' }).then(r => r.json());
+      // Sales (người lập) sinh bản V2 — BR-40
+      await actAs(SCENARIO_USERS.SALES);
+      const revRes = await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/revision`, { method: 'POST' });
 
       showToast(`Kịch bản 3 hoàn tất: Báo giá cũ được lưu trữ REVISED, đã sinh thành công Báo giá mới ${revRes.newQuote.quoteCode} (Version 2)!`, 'success');
       await refreshAllData();
@@ -971,7 +993,7 @@ async function runScenario(scenarioId) {
     } else if (scenarioId === 4) {
       // Kịch bản 4: Từ chối báo giá kèm lý do bắt buộc
       showToast('Đang chạy Kịch bản 4: Từ chối Báo giá & Ràng buộc Lý do...', 'info');
-      const qRes = await fetch(`${API_BASE}/quotes`, {
+      const qRes = await scenarioApi(`${API_BASE}/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -980,11 +1002,12 @@ async function runScenario(scenarioId) {
           generalDiscountRate: 35, // Chiết khấu quá đà
           items: [{ productId: 5, quantity: 2, lineDiscountRate: 0 }]
         })
-      }).then(r => r.json());
-      await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}/submit`, { method: 'POST' });
+      });
+      await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/submit`, { method: 'POST' });
 
       // Manager từ chối
-      await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}/action`, {
+      await actAs(SCENARIO_USERS.MANAGER);
+      await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1001,7 +1024,7 @@ async function runScenario(scenarioId) {
       // Kịch bản 5: Đóng băng giá
       showToast('Đang chạy Kịch bản 5: Kiểm chứng Đóng băng Đơn giá (Price Freezing)...', 'info');
       // Tạo báo giá với giá máy chủ hiện tại: 18.500.000 đ
-      const qRes = await fetch(`${API_BASE}/quotes`, {
+      const qRes = await scenarioApi(`${API_BASE}/quotes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1009,20 +1032,30 @@ async function runScenario(scenarioId) {
           generalDiscountRate: 0,
           items: [{ productId: 1, quantity: 1, lineDiscountRate: 0 }]
         })
-      }).then(r => r.json());
+      });
 
-      // Bây giờ thay đổi giá niêm yết trong danh mục từ 18.5tr lên 30.0tr
-      await fetch(`${API_BASE}/products/1/price`, {
+      const originalPrice = qRes.details[0].snapshotUnitPrice;
+
+      // Admin thay đổi giá niêm yết trong danh mục lên 30.0tr
+      await actAs(SCENARIO_USERS.ADMIN);
+      await scenarioApi(`${API_BASE}/products/1/price`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPrice: 30000000 })
       });
 
       // Kiểm tra lại báo giá vừa tạo xem có bị đổi không
-      const checkQuote = await fetch(`${API_BASE}/quotes/${qRes.quote.quoteId}`).then(r => r.json());
+      const checkQuote = await scenarioApi(`${API_BASE}/quotes/${qRes.quote.quoteId}`);
       const frozenPrice = checkQuote.details[0].snapshotUnitPrice;
 
-      alert(`✅ KẾT QUẢ KIỂM CHỨNG PRICE FREEZING:\n- Giá niêm yết trong danh mục đã tăng lên: 30.000.000 đ\n- Nhưng Đơn giá trong Báo giá ${qRes.quote.quoteCode} vẫn được bảo toàn đúng: ${formatVND(frozenPrice)}\n=> Dữ liệu quá khứ không hề bị sai lệch!`);
+      // Hoàn nguyên giá niêm yết để các kịch bản khác chạy đúng số liệu
+      await scenarioApi(`${API_BASE}/products/1/price`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPrice: originalPrice })
+      });
+
+      alert(`✅ KẾT QUẢ KIỂM CHỨNG PRICE FREEZING:\n- Giá niêm yết trong danh mục đã tăng lên: 30.000.000 đ\n- Nhưng Đơn giá trong Báo giá ${qRes.quote.quoteCode} vẫn được bảo toàn đúng: ${formatVND(frozenPrice)}\n=> Dữ liệu quá khứ không hề bị sai lệch!\n(Giá niêm yết đã được hoàn nguyên về ${formatVND(originalPrice)} sau kiểm chứng.)`);
 
       showToast('Kiểm chứng Đóng băng Giá thành công 100%!', 'success');
       await refreshAllData();
@@ -1030,6 +1063,10 @@ async function runScenario(scenarioId) {
     }
   } catch (err) {
     showToast('Lỗi chạy kịch bản: ' + err.message, 'error');
+  } finally {
+    // Trả lại phiên đăng nhập ban đầu của người trình bày
+    try { await actAs(originalUserId); } catch (e) { /* bỏ qua */ }
+    await refreshAllData();
   }
 }
 

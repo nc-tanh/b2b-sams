@@ -1,100 +1,236 @@
 // ==============================================================================
 // APPROVAL ENGINE & QUOTE SERVICE (B2B-SAMS)
 // Xử lý Phân luồng duyệt theo Luật động, Đóng băng giá, Quản lý phiên bản & Audit Log
+// Đặc tả luật nghiệp vụ: docs/01_LUAT_NGHIEP_VU.md (các mã BR-xx bên dưới tham chiếu tới tài liệu này)
 // ==============================================================================
 
 const db = require('../database');
 
+const VAT_RATE = 10; // BR-03
+const PENDING_STATUSES = ['PENDING_L1', 'PENDING_L2'];
+const EXPIRABLE_STATUSES = ['DRAFT', 'PENDING_L1', 'PENDING_L2', 'APPROVED']; // BR-32
+
+const round = (n) => Math.round(n); // BR-04
+const round2 = (n) => Math.round(n * 100) / 100;
+const todayStr = () => new Date().toISOString().split('T')[0];
+const nowIso = () => new Date().toISOString();
+const fmtVND = (n) => Math.round(n).toLocaleString('vi-VN');
+
+// BR-13: khoảng nửa mở [min, max), max = null nghĩa là không giới hạn trên
+function inRange(value, min, max) {
+  const lo = (min === null || min === undefined) ? 0 : min;
+  const hasMax = !(max === null || max === undefined);
+  return value >= lo && (!hasMax || value < max);
+}
+
+function nextId(list, key) {
+  return list.length > 0 ? Math.max(...list.map(x => x[key])) + 1 : 1;
+}
+
+function pendingStatusFor(stepOrder) {
+  return `PENDING_L${stepOrder}`;
+}
+
 class ApprovalEngine {
-  // 1. ĐÁNH GIÁ MA TRẬN LUẬT PHÊ DUYỆT ĐỘNG (DYNAMIC RULES EVALUATION)
-  evaluateRules(totalAmount, discountRate) {
-    const rules = db.data.approvalRules.filter(r => r.isActive).sort((a, b) => a.stepOrder - b.stepOrder);
-    const applicableSteps = [];
-    const triggeredRules = [];
+  // ---------------------------------------------------------------------------
+  // ĐẠI LƯỢNG ĐẦU VÀO CỦA LUẬT (BR-10, BR-11)
+  // ---------------------------------------------------------------------------
+  computeRuleInputs(quote) {
+    if (quote.netAmount !== undefined && quote.effectiveDiscountRate !== undefined) {
+      return { netAmount: quote.netAmount, effectiveDiscountRate: quote.effectiveDiscountRate };
+    }
+    // Tương thích dữ liệu cũ: tính lại từ chi tiết đã đóng băng giá
+    const details = db.data.quoteDetails.filter(d => d.quoteId === quote.quoteId);
+    const listTotal = details.reduce((s, d) => s + d.snapshotUnitPrice * d.quantity, 0);
+    const netAmount = round(quote.subTotal - quote.discountAmount);
+    const effectiveDiscountRate = listTotal > 0 ? round2(((listTotal - netAmount) / listTotal) * 100) : 0;
+    return { netAmount, effectiveDiscountRate };
+  }
 
-    // Kiểm tra từng luật
-    for (const rule of rules) {
-      const matchAmount = totalAmount >= rule.minAmount && totalAmount <= rule.maxAmount;
-      const matchDiscount = discountRate >= rule.minDiscountRate && discountRate <= rule.maxDiscountRate;
+  // ---------------------------------------------------------------------------
+  // 1. ĐÁNH GIÁ MA TRẬN LUẬT PHÊ DUYỆT ĐỘNG (BR-12 → BR-15)
+  //    Mỗi dòng luật = điều kiện VÀ; các dòng luật nối với nhau bằng HOẶC.
+  // ---------------------------------------------------------------------------
+  evaluateRules(netAmount, effectiveDiscountRate) {
+    const amount = Number(netAmount) || 0;
+    const disc = Number(effectiveDiscountRate) || 0;
 
-      // Với luật cấp 1 và cấp 2:
-      if (matchAmount && matchDiscount) {
-        if (!applicableSteps.some(s => s.stepOrder === rule.stepOrder)) {
-          applicableSteps.push({
-            stepOrder: rule.stepOrder,
-            requiredRoleId: rule.requiredRoleId,
-            roleName: rule.roleName,
-            ruleId: rule.ruleId,
-            ruleName: rule.ruleName
-          });
-          triggeredRules.push(rule.ruleName);
-        }
+    const rules = db.data.approvalRules
+      .filter(r => r.isActive)
+      .sort((a, b) => a.stepOrder - b.stepOrder || a.ruleId - b.ruleId);
+
+    const matched = rules.filter(r =>
+      inRange(amount, r.minAmount, r.maxAmount) &&
+      inRange(disc, r.minDiscountRate, r.maxDiscountRate)
+    );
+
+    // Gom các luật khớp theo cấp (StepOrder)
+    const stepsByOrder = new Map();
+    for (const rule of matched) {
+      if (!stepsByOrder.has(rule.stepOrder)) {
+        stepsByOrder.set(rule.stepOrder, {
+          stepOrder: rule.stepOrder,
+          requiredRoleId: rule.requiredRoleId, // O-3: lấy vai trò của luật có RuleID nhỏ nhất
+          roleName: rule.roleName,
+          ruleIds: [],
+          ruleName: rule.ruleName
+        });
       }
+      stepsByOrder.get(rule.stepOrder).ruleIds.push(rule.ruleId);
     }
 
-    // Nếu không khớp luật cụ thể nào, mặc định áp dụng 2 cấp duyệt an toàn
-    if (applicableSteps.length === 0) {
-      applicableSteps.push(
-        { stepOrder: 1, requiredRoleId: 2, roleName: 'Sales Manager', ruleName: 'Mặc định Cấp 1' },
-        { stepOrder: 2, requiredRoleId: 3, roleName: 'Director / Finance', ruleName: 'Mặc định Cấp 2' }
-      );
+    let applicableSteps = [...stepsByOrder.values()].sort((a, b) => a.stepOrder - b.stepOrder);
+    const isFallback = applicableSteps.length === 0;
+
+    // BR-15: Mặc định an toàn — duyệt đủ 2 cấp
+    if (isFallback) {
+      applicableSteps = [
+        { stepOrder: 1, requiredRoleId: 2, roleName: 'Sales Manager', ruleIds: [], ruleName: 'Mặc định an toàn Cấp 1 (BR-15)' },
+        { stepOrder: 2, requiredRoleId: 3, roleName: 'Director / Finance', ruleIds: [], ruleName: 'Mặc định an toàn Cấp 2 (BR-15)' }
+      ];
     }
 
-    // Sắp xếp lại theo thứ tự bước
-    applicableSteps.sort((a, b) => a.stepOrder - b.stepOrder);
-
-    const isMultiLevel = applicableSteps.length > 1;
-    let explanation = '';
-    if (isMultiLevel) {
-      explanation = `Báo giá có giá trị lớn (${totalAmount.toLocaleString('vi-VN')} đ) hoặc chiết khấu cao (${discountRate}%). Kích hoạt quy trình duyệt 2 CẤP TUẦN TỰ: Trưởng phòng KD thẩm định -> Giám đốc phê duyệt chốt.`;
-    } else {
-      explanation = `Báo giá nằm trong hạn mức tiêu chuẩn (< 50 triệu và chiết khấu < 10%). Chỉ cần 1 CẤP DUYỆT bởi Trưởng phòng Kinh doanh.`;
-    }
+    const triggeredRules = matched.map(r => r.ruleName);
+    const route = applicableSteps.map(s => s.roleName).join(' → ');
+    const inputsText = `Giá trị sau chiết khấu (chưa VAT): ${fmtVND(amount)} đ; chiết khấu hiệu dụng: ${disc}%.`;
+    const explanation = isFallback
+      ? `${inputsText} Không khớp luật nào đang bật → áp dụng mặc định an toàn: duyệt ${applicableSteps.length} cấp (${route}).`
+      : `${inputsText} Luật kích hoạt: ${triggeredRules.join('; ')}. → Quy trình ${applicableSteps.length} cấp: ${route}.`;
 
     return {
+      inputs: { netAmount: amount, effectiveDiscountRate: disc },
       applicableSteps,
       totalSteps: applicableSteps.length,
-      isMultiLevel,
+      isMultiLevel: applicableSteps.length > 1,
+      isFallback,
       triggeredRules,
       explanation
     };
   }
 
-  // 2. TẠO BÁO GIÁ MỚI VỚI CƠ CHẾ ĐÓNG BĂNG ĐƠN GIÁ (PRICE FREEZING)
+  // Lộ trình duyệt của một báo giá: dùng bản đã đóng băng lúc Submit (BR-16) nếu có
+  getRoute(quote) {
+    if (Array.isArray(quote.approvalSteps) && quote.approvalSteps.length > 0) {
+      return {
+        inputs: quote.ruleInputs || this.computeRuleInputs(quote),
+        applicableSteps: quote.approvalSteps,
+        totalSteps: quote.approvalSteps.length,
+        isMultiLevel: quote.approvalSteps.length > 1,
+        isFallback: false,
+        triggeredRules: quote.triggeredRules || [],
+        explanation: quote.routingExplanation,
+        frozen: true
+      };
+    }
+    const inputs = this.computeRuleInputs(quote);
+    return { ...this.evaluateRules(inputs.netAmount, inputs.effectiveDiscountRate), frozen: false };
+  }
+
+  freezeRoute(quote) {
+    const route = this.getRoute(quote);
+    if (!route.frozen) {
+      quote.approvalSteps = route.applicableSteps;
+      quote.ruleInputs = route.inputs;
+      quote.triggeredRules = route.triggeredRules;
+      quote.routingExplanation = route.explanation;
+      quote.totalApprovalSteps = route.totalSteps;
+    }
+    return this.getRoute(quote);
+  }
+
+  // ---------------------------------------------------------------------------
+  // NHẬT KÝ KIỂM TOÁN (BR-71) — chỉ thêm, không sửa / xóa
+  // ---------------------------------------------------------------------------
+  appendLog(quoteId, user, stepNumber, action, comments) {
+    db.data.approvalLogs.push({
+      logId: nextId(db.data.approvalLogs, 'logId'),
+      quoteId,
+      approverId: user ? user.userId : null, // null = Hệ thống (O-4)
+      approverName: user ? user.fullName : 'Hệ thống',
+      approverRole: user ? user.roleCode : 'SYSTEM',
+      stepNumber,
+      action,
+      comments,
+      actionDate: nowIso()
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // HẾT HẠN BÁO GIÁ (BR-32)
+  // ---------------------------------------------------------------------------
+  expireIfOverdue(quote) {
+    if (EXPIRABLE_STATUSES.includes(quote.status) && quote.validUntil && todayStr() > quote.validUntil) {
+      const oldStatus = quote.status;
+      quote.status = 'EXPIRED';
+      quote.currentApprovalStep = 0;
+      quote.updatedAt = nowIso();
+      this.appendLog(quote.quoteId, null, 0, 'EXPIRE',
+        `Báo giá hết hiệu lực ngày ${quote.validUntil} (trạng thái trước đó: ${oldStatus}). Tự động chuyển EXPIRED theo BR-32.`);
+      return true;
+    }
+    return false;
+  }
+
+  expireOverdueQuotes() {
+    let changed = false;
+    db.data.quotes.forEach(q => { if (this.expireIfOverdue(q)) changed = true; });
+    if (changed) db.save();
+  }
+
+  assertNotExpired(quote) {
+    if (this.expireIfOverdue(quote)) {
+      db.save();
+      throw new Error(`Báo giá đã hết hiệu lực từ ngày ${quote.validUntil} và được chuyển sang EXPIRED (BR-32).`);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. TẠO BÁO GIÁ MỚI VỚI CƠ CHẾ ĐÓNG BĂNG ĐƠN GIÁ (BR-01 → BR-04)
+  // ---------------------------------------------------------------------------
   createQuote({ opportunityId, accountId, createdById, items, generalDiscountRate = 0, validDays = 30 }) {
     const opp = db.data.opportunities.find(o => o.opportunityId === parseInt(opportunityId));
     const acc = db.data.accounts.find(a => a.accountId === parseInt(accountId || (opp && opp.accountId)));
     const creator = db.data.users.find(u => u.userId === parseInt(createdById));
 
     if (!acc) throw new Error('Không tìm thấy thông tin khách hàng đối tác B2B.');
-    if (!items || items.length === 0) throw new Error('Báo giá phải chứa ít nhất một sản phẩm/dịch vụ.');
+    if (!items || items.length === 0) throw new Error('Báo giá phải chứa ít nhất một sản phẩm/dịch vụ (BR-02).');
 
-    const newQuoteId = db.data.quotes.length > 0 ? Math.max(...db.data.quotes.map(q => q.quoteId)) + 1 : 1;
+    const discountRate = parseFloat(generalDiscountRate || 0);
+    if (isNaN(discountRate) || discountRate < 0 || discountRate > 100) {
+      throw new Error('Chiết khấu chung phải nằm trong khoảng 0–100% (BR-02).');
+    }
+
+    const newQuoteId = nextId(db.data.quotes, 'quoteId');
     const quoteCode = `BG-${new Date().getFullYear()}-${String(newQuoteId).padStart(4, '0')}`;
+    const baseDetailId = nextId(db.data.quoteDetails, 'detailId');
 
+    let listTotal = 0;
     let subTotal = 0;
     let totalCost = 0;
-    const processedDetails = [];
-
-    // Xử lý đóng băng đơn giá (Price Freezing) cho từng sản phẩm
-    items.forEach((item, index) => {
+    const processedDetails = items.map((item, index) => {
       const prod = db.data.products.find(p => p.productId === parseInt(item.productId));
       if (!prod) throw new Error(`Không tìm thấy sản phẩm có ID: ${item.productId}`);
 
-      const qty = parseInt(item.quantity) || 1;
-      const snapshotUnitPrice = parseFloat(prod.unitPrice); // ĐÓNG BĂNG GIÁ BÁN
-      const snapshotCostPrice = parseFloat(prod.costPrice); // ĐÓNG BĂNG GIÁ VỐN
+      const qty = Number(item.quantity === undefined || item.quantity === '' ? 1 : item.quantity);
+      if (!Number.isInteger(qty) || qty < 1) throw new Error(`Số lượng của "${prod.productName}" phải là số nguyên ≥ 1 (BR-02).`);
+
       const lineDiscountRate = parseFloat(item.lineDiscountRate || 0);
+      if (isNaN(lineDiscountRate) || lineDiscountRate < 0 || lineDiscountRate > 100) {
+        throw new Error(`Chiết khấu dòng của "${prod.productName}" phải nằm trong khoảng 0–100% (BR-02).`);
+      }
 
-      const lineDiscountAmount = snapshotUnitPrice * (lineDiscountRate / 100) * qty;
-      const lineTotal = (snapshotUnitPrice * qty) - lineDiscountAmount;
+      const snapshotUnitPrice = parseFloat(prod.unitPrice); // BR-01: ĐÓNG BĂNG GIÁ BÁN
+      const snapshotCostPrice = parseFloat(prod.costPrice); // BR-01: ĐÓNG BĂNG GIÁ VỐN
+      const lineGross = snapshotUnitPrice * qty;
+      const lineDiscountAmount = round(lineGross * lineDiscountRate / 100);
+      const lineTotal = round(lineGross - lineDiscountAmount);
 
+      listTotal += lineGross;
       subTotal += lineTotal;
       totalCost += snapshotCostPrice * qty;
 
-      const detailId = db.data.quoteDetails.length > 0 ? Math.max(...db.data.quoteDetails.map(d => d.detailId)) + index + 1 : index + 1;
-      processedDetails.push({
-        detailId,
+      return {
+        detailId: baseDetailId + index,
         quoteId: newQuoteId,
         productId: prod.productId,
         productName: prod.productName,
@@ -106,22 +242,20 @@ class ApprovalEngine {
         lineDiscountRate,
         lineDiscountAmount,
         lineTotal
-      });
+      };
     });
 
-    const discountRate = parseFloat(generalDiscountRate || 0);
-    const discountAmount = subTotal * (discountRate / 100);
-    const afterDiscount = subTotal - discountAmount;
-    const taxRate = 10; // VAT 10%
-    const taxAmount = afterDiscount * (taxRate / 100);
-    const finalAmount = afterDiscount + taxAmount;
+    const discountAmount = round(subTotal * discountRate / 100);
+    const netAmount = round(subTotal - discountAmount);               // BR-10
+    const taxAmount = round(netAmount * VAT_RATE / 100);              // BR-03
+    const finalAmount = netAmount + taxAmount;
+    const effectiveDiscountRate = listTotal > 0 ? round2(((listTotal - netAmount) / listTotal) * 100) : 0; // BR-11
+    const grossProfit = round(netAmount - totalCost);
+    const grossMarginRate = netAmount > 0 ? parseFloat(((grossProfit / netAmount) * 100).toFixed(1)) : 0;
 
-    // Tính Gross Margin (%)
-    const grossProfit = afterDiscount - totalCost;
-    const grossMarginRate = afterDiscount > 0 ? ((grossProfit / afterDiscount) * 100).toFixed(1) : 0;
-
+    const days = parseInt(validDays) || 30;
     const validUntilDate = new Date();
-    validUntilDate.setDate(validUntilDate.getDate() + (parseInt(validDays) || 30));
+    validUntilDate.setDate(validUntilDate.getDate() + days);
 
     const newQuote = {
       quoteId: newQuoteId,
@@ -136,25 +270,29 @@ class ApprovalEngine {
       tier: acc.tier,
       createdBy: creator ? creator.userId : 1,
       creatorName: creator ? creator.fullName : 'Sales Executive',
+      listTotal: round(listTotal),
       subTotal,
       discountRate,
       discountAmount,
-      taxRate,
+      netAmount,
+      effectiveDiscountRate,
+      taxRate: VAT_RATE,
       taxAmount,
       finalAmount,
       grossProfit,
-      grossMarginRate: parseFloat(grossMarginRate),
+      grossMarginRate,
       status: 'DRAFT',
       currentApprovalStep: 0,
       totalApprovalSteps: 0,
+      approvalSteps: null,
+      validDays: days,
       validUntil: validUntilDate.toISOString().split('T')[0],
       rejectReason: null,
       revisionNotes: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: nowIso(),
+      updatedAt: nowIso()
     };
 
-    // Lưu vào database
     db.data.quotes.push(newQuote);
     processedDetails.forEach(d => db.data.quoteDetails.push(d));
     db.save();
@@ -162,176 +300,168 @@ class ApprovalEngine {
     return { quote: newQuote, details: processedDetails };
   }
 
-  // 3. TRÌNH DUYỆT BÁO GIÁ (SUBMIT FOR APPROVAL)
+  // ---------------------------------------------------------------------------
+  // 3. TRÌNH DUYỆT BÁO GIÁ (BR-30, BR-16)
+  // ---------------------------------------------------------------------------
   submitQuote(quoteId, currentUser) {
     const quote = db.data.quotes.find(q => q.quoteId === parseInt(quoteId));
     if (!quote) throw new Error('Không tìm thấy báo giá.');
+    this.assertNotExpired(quote);
     if (quote.status !== 'DRAFT') throw new Error(`Chỉ có báo giá DRAFT mới được nộp duyệt (Trạng thái hiện tại: ${quote.status}).`);
+    if (quote.createdBy !== currentUser.userId) {
+      throw new Error('Chỉ người lập báo giá mới được nộp duyệt (BR-30).');
+    }
 
-    // Đánh giá luật
-    const evaluation = this.evaluateRules(quote.finalAmount, quote.discountRate);
-    quote.status = 'PENDING_L1';
-    quote.currentApprovalStep = 1;
-    quote.totalApprovalSteps = evaluation.totalSteps;
-    quote.updatedAt = new Date().toISOString();
+    // BR-16: tính lộ trình duyệt MỘT LẦN và đóng băng vào báo giá
+    quote.approvalSteps = null;
+    const evaluation = this.freezeRoute(quote);
+    const firstStep = evaluation.applicableSteps[0];
 
-    // Ghi nhật ký kiểm toán (Audit Log)
-    const logId = db.data.approvalLogs.length > 0 ? Math.max(...db.data.approvalLogs.map(l => l.logId)) + 1 : 1;
-    db.data.approvalLogs.push({
-      logId,
-      quoteId: quote.quoteId,
-      approverId: currentUser.userId,
-      approverName: currentUser.fullName,
-      approverRole: currentUser.roleCode,
-      stepNumber: 0,
-      action: 'SUBMIT',
-      comments: `Sales nộp duyệt báo giá. ${evaluation.explanation}`,
-      actionDate: new Date().toISOString()
-    });
+    quote.status = pendingStatusFor(firstStep.stepOrder);
+    quote.currentApprovalStep = firstStep.stepOrder;
+    quote.updatedAt = nowIso();
 
+    this.appendLog(quote.quoteId, currentUser, 0, 'SUBMIT', `Nộp duyệt báo giá. ${evaluation.explanation}`);
     db.save();
     return { quote, evaluation };
   }
 
-  // 4. XỬ LÝ PHÊ DUYỆT / TỪ CHỐI / YÊU CẦU SỬA (APPROVE / REJECT / REQUEST_REVISION)
+  // ---------------------------------------------------------------------------
+  // KIỂM TRA THẨM QUYỀN DUYỆT (BR-20 → BR-23, BR-62)
+  // ---------------------------------------------------------------------------
+  checkApprovalPermission(quote, user) {
+    if (!user) return { allowed: false, reason: 'Chưa đăng nhập.' };
+    if (!PENDING_STATUSES.includes(quote.status)) {
+      return { allowed: false, reason: `Báo giá không ở trạng thái chờ duyệt (Trạng thái hiện tại: ${quote.status}).` };
+    }
+
+    const route = this.getRoute(quote);
+    const step = route.applicableSteps.find(s => s.stepOrder === quote.currentApprovalStep);
+    if (!step) return { allowed: false, reason: `Không xác định được cấp duyệt ${quote.currentApprovalStep} trong lộ trình của báo giá.` };
+
+    // BR-22: cấm tự duyệt
+    if (quote.createdBy === user.userId) {
+      return { allowed: false, step, reason: 'Người lập báo giá không được tự thẩm định báo giá của chính mình (BR-22).' };
+    }
+
+    // BR-23: một người không duyệt 2 cấp của cùng báo giá
+    const alreadyApproved = db.data.approvalLogs.some(l =>
+      l.quoteId === quote.quoteId && l.action === 'APPROVE' && l.approverId === user.userId);
+    if (alreadyApproved) {
+      return { allowed: false, step, reason: 'Bạn đã phê duyệt một cấp khác của báo giá này. Mỗi cấp phải do người khác nhau duyệt (BR-23).' };
+    }
+
+    // BR-20 / BR-21: đúng vai trò của cấp hiện tại (Director không có quyền ở cấp 1)
+    if (user.roleId === step.requiredRoleId) {
+      return { allowed: true, isDelegated: false, step };
+    }
+
+    // BR-60 → BR-62: ủy quyền hợp lệ từ người có vai trò yêu cầu
+    const today = todayStr();
+    const delegation = db.data.approvalDelegations.find(d => {
+      if (d.delegateeId !== user.userId || !d.isActive) return false;
+      if (today < d.startDate || today > d.endDate) return false;
+      const delegator = db.data.users.find(u => u.userId === d.delegatorId);
+      return delegator && delegator.roleId === step.requiredRoleId;
+    });
+    if (delegation) {
+      const delegator = db.data.users.find(u => u.userId === delegation.delegatorId);
+      return { allowed: true, isDelegated: true, delegatorName: delegator.fullName, step };
+    }
+
+    return {
+      allowed: false,
+      step,
+      reason: `Bạn không có thẩm quyền ở cấp duyệt ${step.stepOrder}. Cấp này yêu cầu vai trò ${step.roleName} hoặc ủy quyền hợp lệ (BR-20, BR-21).`
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. XỬ LÝ PHÊ DUYỆT / TỪ CHỐI / YÊU CẦU SỬA
+  // ---------------------------------------------------------------------------
   processApproval(quoteId, approverUser, action, comments = '') {
     const quote = db.data.quotes.find(q => q.quoteId === parseInt(quoteId));
     if (!quote) throw new Error('Không tìm thấy báo giá.');
+    this.assertNotExpired(quote);
 
-    // Kiểm tra trạng thái hiện tại
-    if (!['PENDING_L1', 'PENDING_L2'].includes(quote.status)) {
-      throw new Error(`Báo giá không ở trạng thái chờ duyệt (Trạng thái hiện tại: ${quote.status}).`);
-    }
-
-    const currentStep = quote.currentApprovalStep; // 1 hoặc 2
-    const evaluation = this.evaluateRules(quote.finalAmount, quote.discountRate);
-    const requiredStepInfo = evaluation.applicableSteps.find(s => s.stepOrder === currentStep);
-
-    // Kiểm tra quyền hạn (Role check hoặc Delegation check)
-    let hasPermission = approverUser.roleId === requiredStepInfo.requiredRoleId;
-    let isDelegated = false;
-
-    // Kiểm tra ủy quyền nếu người duyệt không khớp Role
-    if (!hasPermission) {
-      const today = new Date().toISOString().split('T')[0];
-      const activeDelegation = db.data.approvalDelegations.find(d => 
-        d.delegateeId === approverUser.userId &&
-        d.isActive &&
-        today >= d.startDate &&
-        today <= d.endDate
-      );
-      if (activeDelegation) {
-        const delegator = db.data.users.find(u => u.userId === activeDelegation.delegatorId);
-        if (delegator && delegator.roleId === requiredStepInfo.requiredRoleId) {
-          hasPermission = true;
-          isDelegated = true;
-        }
-      }
-    }
-
-    // Ngoại lệ: Giám đốc (Director) có quyền duyệt vượt cấp hoặc duyệt thay Manager
-    if (approverUser.roleCode === 'DIRECTOR') {
-      hasPermission = true;
-    }
-
-    if (!hasPermission) {
-      throw new Error(`Bạn không có quyền thực hiện bước duyệt ${currentStep} (${requiredStepInfo.roleName}).`);
-    }
-
-    const logId = db.data.approvalLogs.length > 0 ? Math.max(...db.data.approvalLogs.map(l => l.logId)) + 1 : 1;
-    const delegationNotice = isDelegated ? ' (Được ủy quyền duyệt thay)' : '';
-
-    if (action === 'APPROVE') {
-      // Nếu là bước cuối cùng hoặc chỉ có 1 bước:
-      if (currentStep >= evaluation.totalSteps || approverUser.roleCode === 'DIRECTOR') {
-        quote.status = 'APPROVED';
-        quote.currentApprovalStep = 0;
-      } else {
-        // Chuyển sang cấp 2 (PENDING_L2)
-        quote.status = 'PENDING_L2';
-        quote.currentApprovalStep = 2;
-      }
-
-      db.data.approvalLogs.push({
-        logId,
-        quoteId: quote.quoteId,
-        approverId: approverUser.userId,
-        approverName: approverUser.fullName + delegationNotice,
-        approverRole: approverUser.roleCode,
-        stepNumber: currentStep,
-        action: 'APPROVE',
-        comments: comments || (quote.status === 'APPROVED' ? 'Phê duyệt chính thức toàn bộ báo giá.' : 'Phê duyệt Cấp 1, chuyển tiếp Giám đốc duyệt Cấp 2.'),
-        actionDate: new Date().toISOString()
-      });
-
-    } else if (action === 'REJECT') {
-      if (!comments || comments.trim().length < 5) {
-        throw new Error('Bắt buộc phải nhập lý do từ chối (tối thiểu 5 ký tự) để phục vụ giải trình kiểm toán.');
-      }
-      quote.status = 'REJECTED';
-      quote.rejectReason = comments.trim();
-      quote.currentApprovalStep = 0;
-
-      db.data.approvalLogs.push({
-        logId,
-        quoteId: quote.quoteId,
-        approverId: approverUser.userId,
-        approverName: approverUser.fullName + delegationNotice,
-        approverRole: approverUser.roleCode,
-        stepNumber: currentStep,
-        action: 'REJECT',
-        comments: `TỪ CHỐI BÁO GIÁ: ${comments.trim()}`,
-        actionDate: new Date().toISOString()
-      });
-
-    } else if (action === 'REQUEST_REVISION') {
-      if (!comments || comments.trim().length < 5) {
-        throw new Error('Vui lòng ghi rõ nội dung yêu cầu chỉnh sửa (sản phẩm, tỷ lệ chiết khấu, giá...)');
-      }
-      quote.status = 'REVISION_REQUESTED';
-      quote.revisionNotes = comments.trim();
-      quote.currentApprovalStep = 0;
-
-      db.data.approvalLogs.push({
-        logId,
-        quoteId: quote.quoteId,
-        approverId: approverUser.userId,
-        approverName: approverUser.fullName + delegationNotice,
-        approverRole: approverUser.roleCode,
-        stepNumber: currentStep,
-        action: 'REQUEST_REVISION',
-        comments: `YÊU CẦU ĐIỀU CHỈNH: ${comments.trim()}`,
-        actionDate: new Date().toISOString()
-      });
-
-    } else {
+    if (!['APPROVE', 'REJECT', 'REQUEST_REVISION'].includes(action)) {
       throw new Error(`Hành động không hợp lệ: ${action}`);
     }
 
-    quote.updatedAt = new Date().toISOString();
-    db.save();
+    // Báo giá cũ (nộp trước khi có BR-16) chưa có lộ trình đóng băng → đóng băng ngay bây giờ
+    const route = this.freezeRoute(quote);
 
+    const perm = this.checkApprovalPermission(quote, approverUser);
+    if (!perm.allowed) throw new Error(perm.reason);
+
+    const currentStep = quote.currentApprovalStep;
+    const note = (comments || '').trim();
+    const actorSuffix = perm.isDelegated ? ` (duyệt thay theo ủy quyền của ${perm.delegatorName})` : '';
+    const actor = { ...approverUser, fullName: approverUser.fullName + actorSuffix };
+
+    if (action === 'APPROVE') {
+      const idx = route.applicableSteps.findIndex(s => s.stepOrder === currentStep);
+      const next = route.applicableSteps[idx + 1];
+      if (next) {
+        quote.status = pendingStatusFor(next.stepOrder);
+        quote.currentApprovalStep = next.stepOrder;
+      } else {
+        quote.status = 'APPROVED';
+        quote.currentApprovalStep = 0;
+      }
+      this.appendLog(quote.quoteId, actor, currentStep, 'APPROVE',
+        note || (next
+          ? `Phê duyệt Cấp ${currentStep}, chuyển tiếp ${next.roleName} duyệt Cấp ${next.stepOrder}.`
+          : 'Phê duyệt cấp cuối — báo giá được phê duyệt chính thức.'));
+
+    } else if (action === 'REJECT') {
+      if (note.length < 5) {
+        throw new Error('Bắt buộc phải nhập lý do từ chối (tối thiểu 5 ký tự) để phục vụ giải trình kiểm toán (BR-24).');
+      }
+      quote.status = 'REJECTED';
+      quote.rejectReason = note;
+      quote.currentApprovalStep = 0;
+      this.appendLog(quote.quoteId, actor, currentStep, 'REJECT', `TỪ CHỐI BÁO GIÁ: ${note}`);
+
+    } else {
+      if (note.length < 5) {
+        throw new Error('Vui lòng ghi rõ nội dung yêu cầu chỉnh sửa (tối thiểu 5 ký tự) (BR-24).');
+      }
+      quote.status = 'REVISION_REQUESTED';
+      quote.revisionNotes = note;
+      quote.currentApprovalStep = 0;
+      this.appendLog(quote.quoteId, actor, currentStep, 'REQUEST_REVISION', `YÊU CẦU ĐIỀU CHỈNH: ${note}`);
+    }
+
+    quote.updatedAt = nowIso();
+    db.save();
     return { quote, action, step: currentStep };
   }
 
-  // 5. CƠ CHẾ QUẢN LÝ PHIÊN BẢN (QUOTE REVISION / VERSIONING)
+  // ---------------------------------------------------------------------------
+  // 5. QUẢN LÝ PHIÊN BẢN (BR-40 → BR-42)
+  // ---------------------------------------------------------------------------
   createRevision(quoteId, currentUser) {
     const oldQuote = db.data.quotes.find(q => q.quoteId === parseInt(quoteId));
     if (!oldQuote) throw new Error('Không tìm thấy báo giá cần điều chỉnh.');
 
-    if (!['REVISION_REQUESTED', 'DRAFT'].includes(oldQuote.status)) {
-      throw new Error(`Chỉ có báo giá bị yêu cầu sửa hoặc bản nháp mới được sinh phiên bản mới (Trạng thái hiện tại: ${oldQuote.status}).`);
+    if (oldQuote.status !== 'REVISION_REQUESTED') {
+      throw new Error(`Chỉ báo giá bị yêu cầu chỉnh sửa (REVISION_REQUESTED) mới được sinh phiên bản mới (Trạng thái hiện tại: ${oldQuote.status}) (BR-40).`);
+    }
+    if (oldQuote.createdBy !== currentUser.userId) {
+      throw new Error('Chỉ người lập báo giá mới được tạo phiên bản điều chỉnh (BR-40).');
     }
 
     const oldDetails = db.data.quoteDetails.filter(d => d.quoteId === oldQuote.quoteId);
 
-    // Đánh dấu bản cũ là REVISED (lưu trữ lịch sử)
     oldQuote.status = 'REVISED';
-    oldQuote.updatedAt = new Date().toISOString();
+    oldQuote.updatedAt = nowIso();
 
-    // Tạo bản mới
-    const newQuoteId = Math.max(...db.data.quotes.map(q => q.quoteId)) + 1;
+    const newQuoteId = nextId(db.data.quotes, 'quoteId');
     const newVersion = oldQuote.versionNumber + 1;
+    const days = oldQuote.validDays || 30;
+    const validUntilDate = new Date();
+    validUntilDate.setDate(validUntilDate.getDate() + days); // BR-42
 
     const newQuote = {
       ...JSON.parse(JSON.stringify(oldQuote)),
@@ -341,60 +471,55 @@ class ApprovalEngine {
       status: 'DRAFT',
       currentApprovalStep: 0,
       totalApprovalSteps: 0,
+      approvalSteps: null,
+      ruleInputs: null,
+      triggeredRules: null,
+      routingExplanation: null,
+      validDays: days,
+      validUntil: validUntilDate.toISOString().split('T')[0],
       rejectReason: null,
       revisionNotes: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: nowIso(),
+      updatedAt: nowIso()
     };
-
     db.data.quotes.push(newQuote);
 
-    // Sao chép chi tiết mặt hàng sang bản mới
+    const baseDetailId = nextId(db.data.quoteDetails, 'detailId');
     oldDetails.forEach((d, idx) => {
-      const newDetailId = Math.max(...db.data.quoteDetails.map(item => item.detailId)) + idx + 1;
-      db.data.quoteDetails.push({
-        ...JSON.parse(JSON.stringify(d)),
-        detailId: newDetailId,
-        quoteId: newQuoteId
-      });
+      db.data.quoteDetails.push({ ...JSON.parse(JSON.stringify(d)), detailId: baseDetailId + idx, quoteId: newQuoteId });
     });
 
-    // Ghi nhật ký
-    const logId = db.data.approvalLogs.length > 0 ? Math.max(...db.data.approvalLogs.map(l => l.logId)) + 1 : 1;
-    db.data.approvalLogs.push({
-      logId,
-      quoteId: newQuoteId,
-      approverId: currentUser.userId,
-      approverName: currentUser.fullName,
-      approverRole: currentUser.roleCode,
-      stepNumber: 0,
-      action: 'SUBMIT',
-      comments: `Khởi tạo phiên bản điều chỉnh V${newVersion} từ bản V${oldQuote.versionNumber}.`,
-      actionDate: new Date().toISOString()
-    });
+    this.appendLog(newQuoteId, currentUser, 0, 'CREATE_REVISION',
+      `Khởi tạo phiên bản điều chỉnh V${newVersion} từ bản V${oldQuote.versionNumber} (#${oldQuote.quoteId}).`);
+    this.appendLog(oldQuote.quoteId, currentUser, 0, 'CREATE_REVISION',
+      `Bản V${oldQuote.versionNumber} được thay thế bởi V${newVersion} (#${newQuoteId}) → REVISED.`);
 
     db.save();
     return { newQuote, oldQuote };
   }
 
-  // 6. SINH HỢP ĐỒNG B2B CHÍNH THỨC (CONTRACT GENERATION)
+  // ---------------------------------------------------------------------------
+  // 6. SINH HỢP ĐỒNG B2B (BR-50 → BR-52)
+  // ---------------------------------------------------------------------------
   generateContract(quoteId, signerUser, paymentTerms = 'Thanh toán làm 03 đợt: Đợt 1 đặt cọc 30%, Đợt 2 nghiệm thu 50%, Đợt 3 quyết toán 20%') {
     const quote = db.data.quotes.find(q => q.quoteId === parseInt(quoteId));
     if (!quote) throw new Error('Không tìm thấy báo giá.');
-    if (quote.status !== 'APPROVED') {
-      throw new Error(`Chỉ có báo giá đã được phê duyệt 100% (APPROVED) mới được chuyển thành Hợp đồng (Trạng thái hiện tại: ${quote.status}).`);
+
+    if (signerUser.roleCode !== 'DIRECTOR') {
+      throw new Error('Chỉ Giám đốc / Kế toán trưởng mới được sinh và ký hợp đồng (BR-51).');
     }
 
-    // Kiểm tra xem đã có hợp đồng cho quote này chưa
     const existingContract = db.data.contracts.find(c => c.quoteId === quote.quoteId);
-    if (existingContract) return existingContract;
+    if (existingContract) return existingContract; // BR-50: quan hệ 1–1
 
-    const contractId = db.data.contracts.length > 0 ? Math.max(...db.data.contracts.map(c => c.contractId)) + 1 : 1;
-    const contractCode = `HD-${quote.quoteCode.replace('BG-', '')}`;
+    this.assertNotExpired(quote);
+    if (quote.status !== 'APPROVED') {
+      throw new Error(`Chỉ có báo giá đã được phê duyệt (APPROVED) mới được chuyển thành Hợp đồng (Trạng thái hiện tại: ${quote.status}) (BR-50).`);
+    }
 
     const newContract = {
-      contractId,
-      contractCode,
+      contractId: nextId(db.data.contracts, 'contractId'),
+      contractCode: `HD-${quote.quoteCode.replace('BG-', '')}${quote.versionNumber > 1 ? `-V${quote.versionNumber}` : ''}`,
       quoteId: quote.quoteId,
       quoteCode: quote.quoteCode,
       versionNumber: quote.versionNumber,
@@ -403,23 +528,22 @@ class ApprovalEngine {
       signerId: signerUser.userId,
       signerName: signerUser.fullName,
       signerRole: signerUser.roleCode,
-      signedDate: new Date().toISOString().split('T')[0],
-      effectiveDate: new Date().toISOString().split('T')[0],
-      totalContractValue: quote.finalAmount,
+      signedDate: todayStr(),
+      effectiveDate: todayStr(),
+      totalContractValue: quote.finalAmount, // BR-52
       paymentTerms,
       status: 'SIGNED',
-      createdAt: new Date().toISOString()
+      createdAt: nowIso()
     };
 
     quote.status = 'CONTRACT_GENERATED';
-    quote.updatedAt = new Date().toISOString();
-
+    quote.updatedAt = nowIso();
     db.data.contracts.push(newContract);
+    this.appendLog(quote.quoteId, signerUser, 0, 'CONTRACT', `Sinh và ký hợp đồng ${newContract.contractCode}.`);
     db.save();
 
     return newContract;
   }
 }
 
-const engine = new ApprovalEngine();
-module.exports = engine;
+module.exports = new ApprovalEngine();

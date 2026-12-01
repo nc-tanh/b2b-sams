@@ -14,7 +14,9 @@
 1. **Động cơ Phê duyệt theo Luật động (Dynamic Rule-Based Approval Engine):**
    * Tách rời hoàn toàn logic kiểm tra khỏi mã nguồn cứng (*No Hardcoding*).
    * Cho phép cấu hình ngưỡng tiền, tỷ lệ chiết khấu, cấp duyệt và vai trò duyệt linh hoạt trong CSDL (`APPROVAL_RULES`).
-   * Tự động điều hướng: Đơn tiêu chuẩn (`< 50tr & < 10%`) chỉ duyệt 1 cấp (Manager); Đơn lớn hoặc chiết khấu sâu (`>= 50tr` hoặc `CK >= 10%`) tự động kích hoạt duyệt 2 cấp tuần tự (Manager $\rightarrow$ Director).
+   * Tự động điều hướng: Đơn tiêu chuẩn (`< 50tr` **và** `CK < 10%`) chỉ duyệt 1 cấp (Manager); Đơn lớn **hoặc** chiết khấu sâu (`>= 50tr` hoặc `CK >= 10%`) tự động kích hoạt duyệt 2 cấp tuần tự (Manager $\rightarrow$ Director).
+   * Giá trị so với tiền **sau chiết khấu, chưa VAT**; chiết khấu so với **chiết khấu hiệu dụng tổng** (gồm CK dòng + CK chung). Lộ trình duyệt được đóng băng tại thời điểm nộp.
+   * Đặc tả đầy đủ các luật nghiệp vụ (BR-xx), bảng quyết định và bảng chuyển trạng thái: [`docs/01_LUAT_NGHIEP_VU.md`](docs/01_LUAT_NGHIEP_VU.md).
 2. **Cơ chế Đóng băng Giá & Chiết khấu (Price Freezing / Snapshot):**
    * Đơn giá niêm yết tại thời điểm tạo báo giá được lưu cố định vào `QUOTE_DETAILS.SnapshotUnitPrice`.
    * Mọi biến động giá sau này trong danh mục sản phẩm không làm sai lệch các báo giá và hợp đồng trong quá khứ.

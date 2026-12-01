@@ -2,7 +2,7 @@
 -- DỰ ÁN NGHIÊN CỨU TỐT NGHIỆP 2: B2B SALES & QUOTE APPROVAL SYSTEM (B2B-SAMS)
 -- Sinh viên: Ngô Công Tuấn Anh - MSSV: 20235645 - Lớp: Việt Nhật 04-K68
 -- Cán bộ hướng dẫn: TS. Trần Vĩnh Đức
--- HỆ CƠ SỞ DỮ LIỆU QUAN HỆ CHUẨN HÓA DẠNG 3NF (12 THỰC THỂ CỐT LÕI + 1 MỞ RỘNG)
+-- HỆ CƠ SỞ DỮ LIỆU QUAN HỆ CHUẨN HÓA DẠNG 3NF (12 THỰC THỂ CỐT LÕI + 2 MỞ RỘNG)
 -- ==============================================================================
 
 -- 1. BẢNG ROLES (Vai trò người dùng)
@@ -96,13 +96,17 @@ CREATE TABLE Quotes (
     CreatedBy INT NOT NULL,
     SubTotal DECIMAL(15,2) NOT NULL, -- Tổng tiền hàng trước chiết khấu
     DiscountRate DECIMAL(5,2) DEFAULT 0, -- Chiết khấu chung (%)
-    DiscountAmount DECIMAL(15,2) DEFAULT 0, -- Tổng tiền chiết khấu
+    DiscountAmount DECIMAL(15,2) DEFAULT 0, -- Tổng tiền chiết khấu chung
+    ListTotal DECIMAL(15,2) NOT NULL, -- Tổng giá niêm yết (Σ đơn giá đóng băng × SL)
+    NetAmount DECIMAL(15,2) NOT NULL, -- Giá trị sau mọi chiết khấu, CHƯA VAT — đầu vào luật duyệt (BR-10)
+    EffectiveDiscountRate DECIMAL(5,2) NOT NULL, -- Chiết khấu hiệu dụng tổng (%) — đầu vào luật duyệt (BR-11)
     TaxRate DECIMAL(5,2) DEFAULT 10, -- Thuế GTGT VAT (%)
     TaxAmount DECIMAL(15,2) DEFAULT 0,
     FinalAmount DECIMAL(15,2) NOT NULL, -- Tổng tiền thanh toán cuối cùng
-    Status VARCHAR(30) NOT NULL, -- 'DRAFT', 'PENDING_L1', 'PENDING_L2', 'APPROVED', 'REVISED', 'REJECTED', 'EXPIRED'
-    CurrentApprovalStep INT DEFAULT 0, -- 0: Draft, 1: Chờ Manager, 2: Chờ Director
-    ValidUntil DATE NOT NULL, -- Hạn hiệu lực của báo giá
+    Status VARCHAR(30) NOT NULL, -- 'DRAFT','PENDING_L1','PENDING_L2','APPROVED','REVISION_REQUESTED','REVISED','REJECTED','CONTRACT_GENERATED','EXPIRED' (xem docs/01_LUAT_NGHIEP_VU.md mục 4)
+    CurrentApprovalStep INT DEFAULT 0, -- 0: không chờ duyệt; k: đang chờ cấp k
+    ValidDays INT DEFAULT 30 NOT NULL, -- Số ngày hiệu lực (dùng khi sinh phiên bản mới — BR-42)
+    ValidUntil DATE NOT NULL, -- Hạn hiệu lực của báo giá (BR-32)
     RejectReason NVARCHAR(500) NULL, -- Bắt buộc nhập khi Rejected
     RevisionNotes NVARCHAR(500) NULL, -- Ghi chú khi Request Revision
     CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -131,13 +135,16 @@ CREATE TABLE QuoteDetails (
 CREATE TABLE ApprovalRules (
     RuleID INT PRIMARY KEY,
     RuleName NVARCHAR(100) NOT NULL,
-    MinAmount DECIMAL(15,2) DEFAULT 0 NOT NULL,
-    MaxAmount DECIMAL(15,2) NOT NULL,
-    MinDiscountRate DECIMAL(5,2) DEFAULT 0 NOT NULL,
-    MaxDiscountRate DECIMAL(5,2) NOT NULL,
+    -- Ngữ nghĩa (BR-12, BR-13): mỗi dòng = điều kiện VÀ trên khoảng nửa mở [Min, Max); các dòng nối bằng HOẶC.
+    MinAmount DECIMAL(15,2) DEFAULT 0 NOT NULL,      -- so với Quotes.NetAmount (chưa VAT)
+    MaxAmount DECIMAL(15,2) NULL,                    -- NULL = không giới hạn trên
+    MinDiscountRate DECIMAL(5,2) DEFAULT 0 NOT NULL, -- so với Quotes.EffectiveDiscountRate
+    MaxDiscountRate DECIMAL(5,2) NULL,               -- NULL = không giới hạn trên
     StepOrder INT DEFAULT 1 NOT NULL, -- Thứ tự bước duyệt: 1 (Manager), 2 (Director)
     RequiredRoleID INT NOT NULL,
     IsActive BOOLEAN DEFAULT TRUE,
+    CHECK (MinAmount >= 0 AND (MaxAmount IS NULL OR MinAmount < MaxAmount)),
+    CHECK (MinDiscountRate >= 0 AND (MaxDiscountRate IS NULL OR MinDiscountRate < MaxDiscountRate)),
     FOREIGN KEY (RequiredRoleID) REFERENCES Roles(RoleID)
 );
 
@@ -145,9 +152,9 @@ CREATE TABLE ApprovalRules (
 CREATE TABLE ApprovalLogs (
     LogID INT PRIMARY KEY,
     QuoteID INT NOT NULL,
-    ApproverID INT NOT NULL,
+    ApproverID INT NULL, -- NULL = tác nhân Hệ thống (ví dụ tự động hết hạn)
     StepNumber INT NOT NULL,
-    Action VARCHAR(30) NOT NULL, -- 'SUBMIT', 'APPROVE', 'REJECT', 'REQUEST_REVISION'
+    Action VARCHAR(30) NOT NULL, -- 'SUBMIT','APPROVE','REJECT','REQUEST_REVISION','CREATE_REVISION','CONTRACT','EXPIRE' (BR-71: chỉ thêm, không sửa/xóa)
     Comments NVARCHAR(500),
     ActionDate DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (QuoteID) REFERENCES Quotes(QuoteID),
@@ -181,4 +188,16 @@ CREATE TABLE ApprovalDelegations (
     IsActive BOOLEAN DEFAULT TRUE,
     FOREIGN KEY (DelegatorID) REFERENCES Users(UserID),
     FOREIGN KEY (DelegateeID) REFERENCES Users(UserID)
+);
+
+-- 14. BẢNG QUOTE_APPROVAL_STEPS (Lộ trình duyệt được ĐÓNG BĂNG tại thời điểm Submit — BR-16)
+-- Sửa ma trận luật sau khi nộp không làm thay đổi lộ trình của báo giá đang chờ duyệt.
+CREATE TABLE QuoteApprovalSteps (
+    QuoteID INT NOT NULL,
+    StepOrder INT NOT NULL,
+    RequiredRoleID INT NOT NULL,
+    TriggeredRuleIDs VARCHAR(100), -- RuleID đã kích hoạt cấp này (NULL khi áp dụng mặc định an toàn BR-15)
+    PRIMARY KEY (QuoteID, StepOrder),
+    FOREIGN KEY (QuoteID) REFERENCES Quotes(QuoteID) ON DELETE CASCADE,
+    FOREIGN KEY (RequiredRoleID) REFERENCES Roles(RoleID)
 );

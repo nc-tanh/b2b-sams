@@ -44,6 +44,7 @@ app.post('/api/auth/switch-role/:userId', (req, res) => {
 // 2. DASHBOARD & STATS API
 // ==========================================
 app.get('/api/dashboard/stats', (req, res) => {
+  engine.expireOverdueQuotes(); // BR-32
   const allQuotes = db.data.quotes;
   const pendingL1 = allQuotes.filter(q => q.status === 'PENDING_L1');
   const pendingL2 = allQuotes.filter(q => q.status === 'PENDING_L2');
@@ -57,13 +58,9 @@ app.get('/api/dashboard/stats', (req, res) => {
   const totalContractValue = contracts
     .reduce((sum, c) => sum + (c.totalContractValue || 0), 0);
 
-  // Lọc số lượng chờ duyệt theo vai trò hiện tại
-  let myPendingCount = 0;
-  if (currentSessionUser.roleCode === 'MANAGER') {
-    myPendingCount = pendingL1.length;
-  } else if (currentSessionUser.roleCode === 'DIRECTOR') {
-    myPendingCount = pendingL2.length;
-  }
+  // Số báo giá người dùng hiện tại thực sự có thẩm quyền xử lý (gồm cả ủy quyền)
+  const myPendingCount = allQuotes
+    .filter(q => engine.checkApprovalPermission(q, currentSessionUser).allowed).length;
 
   res.json({
     totalQuotes: allQuotes.length,
@@ -91,8 +88,14 @@ app.get('/api/products', (req, res) => {
 
 // API hỗ trợ kiểm chứng cơ chế Đóng băng giá (Thay đổi giá niêm yết trong danh mục)
 app.put('/api/products/:id/price', (req, res) => {
+  if (currentSessionUser.roleCode !== 'ADMIN') {
+    return res.status(403).json({ error: 'Chỉ Quản trị viên (Admin) mới được thay đổi bảng giá niêm yết.' });
+  }
   const prodId = parseInt(req.params.id);
   const { newPrice } = req.body;
+  if (isNaN(parseFloat(newPrice)) || parseFloat(newPrice) <= 0) {
+    return res.status(400).json({ error: 'Giá niêm yết mới phải là số dương.' });
+  }
   const prod = db.data.products.find(p => p.productId === prodId);
   if (!prod) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
 
@@ -117,6 +120,7 @@ app.get('/api/opportunities', (req, res) => {
 
 // Danh sách Báo giá (Áp dụng phân quyền RBAC: Owner vs Team vs Company)
 app.get('/api/quotes', (req, res) => {
+  engine.expireOverdueQuotes(); // BR-32
   let quotes = db.data.quotes;
 
   // Lọc theo RBAC
@@ -127,7 +131,9 @@ app.get('/api/quotes', (req, res) => {
   // Manager và Director thấy toàn bộ theo phạm vi
 
   // Sắp xếp báo giá mới nhất lên trước
-  quotes = [...quotes].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  quotes = [...quotes]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .map(q => ({ ...q, canAct: engine.checkApprovalPermission(q, currentSessionUser).allowed }));
   res.json(quotes);
 });
 
@@ -136,18 +142,22 @@ app.get('/api/quotes/:id', (req, res) => {
   const quoteId = parseInt(req.params.id);
   const quote = db.data.quotes.find(q => q.quoteId === quoteId);
   if (!quote) return res.status(404).json({ error: 'Không tìm thấy báo giá' });
+  if (engine.expireIfOverdue(quote)) db.save(); // BR-32
 
   const details = db.data.quoteDetails.filter(d => d.quoteId === quoteId);
   const logs = db.data.approvalLogs.filter(l => l.quoteId === quoteId).sort((a, b) => new Date(a.actionDate) - new Date(b.actionDate));
-  const evaluation = engine.evaluateRules(quote.finalAmount, quote.discountRate);
+  const evaluation = engine.getRoute(quote); // lộ trình đã đóng băng lúc Submit (BR-16), hoặc dự kiến nếu còn DRAFT
   const contract = db.data.contracts.find(c => c.quoteId === quoteId);
+  const permission = engine.checkApprovalPermission(quote, currentSessionUser);
 
   res.json({
     quote,
     details,
     logs,
     evaluation,
-    contract
+    contract,
+    canAct: permission.allowed,
+    canActReason: permission.allowed ? null : permission.reason
   });
 });
 
@@ -218,18 +228,32 @@ app.put('/api/rules/:id', (req, res) => {
   const rule = db.data.approvalRules.find(r => r.ruleId === ruleId);
   if (!rule) return res.status(404).json({ error: 'Không tìm thấy luật duyệt.' });
 
-  const { minAmount, maxAmount, minDiscountRate, maxDiscountRate, isActive } = req.body;
-  if (minAmount !== undefined) rule.minAmount = parseFloat(minAmount);
-  if (maxAmount !== undefined) rule.maxAmount = parseFloat(maxAmount);
-  if (minDiscountRate !== undefined) rule.minDiscountRate = parseFloat(minDiscountRate);
-  if (maxDiscountRate !== undefined) rule.maxDiscountRate = parseFloat(maxDiscountRate);
-  if (isActive !== undefined) rule.isActive = Boolean(isActive);
+  // BR-70: chuẩn hóa & kiểm tra ngưỡng. Chuỗi rỗng / null ở Max = không giới hạn.
+  const parseMin = (v, cur) => (v === undefined ? cur : (v === '' || v === null ? 0 : parseFloat(v)));
+  const parseMax = (v, cur) => (v === undefined ? cur : (v === '' || v === null ? null : parseFloat(v)));
+  const next = {
+    minAmount: parseMin(req.body.minAmount, rule.minAmount),
+    maxAmount: parseMax(req.body.maxAmount, rule.maxAmount),
+    minDiscountRate: parseMin(req.body.minDiscountRate, rule.minDiscountRate),
+    maxDiscountRate: parseMax(req.body.maxDiscountRate, rule.maxDiscountRate)
+  };
+  const bad = Object.values(next).some(v => v !== null && (isNaN(v) || v < 0));
+  if (bad) return res.status(400).json({ error: 'Ngưỡng phải là số không âm (BR-70).' });
+  if (next.maxAmount !== null && next.minAmount >= next.maxAmount) {
+    return res.status(400).json({ error: 'Ngưỡng tiền: Min phải nhỏ hơn Max (BR-70).' });
+  }
+  if (next.maxDiscountRate !== null && next.minDiscountRate >= next.maxDiscountRate) {
+    return res.status(400).json({ error: 'Ngưỡng chiết khấu: Min phải nhỏ hơn Max (BR-70).' });
+  }
+
+  Object.assign(rule, next);
+  if (req.body.isActive !== undefined) rule.isActive = Boolean(req.body.isActive);
 
   db.save();
-  res.json({ success: true, rule });
+  res.json({ success: true, rule, notice: 'Luật mới chỉ áp dụng cho báo giá nộp duyệt sau thời điểm này (BR-16).' });
 });
 
-// Thử nghiệm đánh giá luật
+// Thử nghiệm đánh giá luật: amount = giá trị sau chiết khấu chưa VAT (BR-10), discountRate = chiết khấu hiệu dụng (BR-11)
 app.post('/api/rules/evaluate-test', (req, res) => {
   const { amount, discountRate } = req.body;
   const evaluation = engine.evaluateRules(parseFloat(amount || 0), parseFloat(discountRate || 0));
@@ -262,13 +286,30 @@ app.get('/api/delegations', (req, res) => {
 
 app.post('/api/delegations', (req, res) => {
   const { delegateeId, startDate, endDate, reason } = req.body;
+
+  // BR-60, BR-61
+  if (!['MANAGER', 'DIRECTOR'].includes(currentSessionUser.roleCode)) {
+    return res.status(403).json({ error: 'Chỉ Trưởng phòng hoặc Giám đốc mới được tạo ủy quyền phê duyệt (BR-60).' });
+  }
+  const delegatee = db.data.users.find(u => u.userId === parseInt(delegateeId));
+  if (!delegatee || delegatee.isActive === false) {
+    return res.status(400).json({ error: 'Người nhận ủy quyền không tồn tại hoặc đã ngừng hoạt động (BR-60).' });
+  }
+  if (delegatee.userId === currentSessionUser.userId) {
+    return res.status(400).json({ error: 'Không thể tự ủy quyền cho chính mình (BR-60).' });
+  }
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!dateRe.test(startDate || '') || !dateRe.test(endDate || '') || endDate < startDate) {
+    return res.status(400).json({ error: 'Ngày bắt đầu/kết thúc không hợp lệ: cần định dạng YYYY-MM-DD và EndDate ≥ StartDate (BR-61).' });
+  }
+
   const id = db.data.approvalDelegations.length > 0 ? Math.max(...db.data.approvalDelegations.map(d => d.delegationId)) + 1 : 1;
   const newDelegation = {
     delegationId: id,
     delegatorId: currentSessionUser.userId,
     delegatorName: currentSessionUser.fullName,
-    delegateeId: parseInt(delegateeId),
-    delegateeName: (db.data.users.find(u => u.userId === parseInt(delegateeId)) || {}).fullName,
+    delegateeId: delegatee.userId,
+    delegateeName: delegatee.fullName,
     startDate,
     endDate,
     reason,
