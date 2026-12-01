@@ -53,12 +53,10 @@ INSERT INTO Opportunities (OpportunityID, AccountID, OwnerID, OpportunityName, S
 (2, 2, 1, N'Gói Giám sát An toàn Thông tin SOC 24/7 Nhà máy VinFast Hải Phòng', 'NEGOTIATION', 270000000, '2026-12-15'),
 (3, 3, 1, N'Triển khai Module CRM Tùy biến cho 500 chi nhánh MISA', 'PROSPECT', 85000000, '2026-12-31');
 
--- 8. APPROVAL_RULES (Ma trận luật phê duyệt cấu hình động)
--- Quy tắc Cấp 1 (Manager): Áp dụng cho các đơn hàng < 50,000,000 VNĐ VÀ chiết khấu < 10%
+-- 8. APPROVAL_RULES (Ma trận luật phê duyệt cấu hình động) — docs/01_LUAT_NGHIEP_VU.md mục 2.2
+-- Chính sách: "NetAmount ≥ 50 triệu HOẶC chiết khấu hiệu dụng ≥ 10%" → duyệt 2 cấp (Manager → Director).
+-- Mỗi dòng là điều kiện VÀ trên khoảng [Min, Max), Max NULL = không giới hạn; các dòng nối nhau bằng HOẶC.
 INSERT INTO ApprovalRules (RuleID, RuleName, MinAmount, MaxAmount, MinDiscountRate, MaxDiscountRate, StepOrder, RequiredRoleID, IsActive) VALUES
-(1, N'Luật duyệt Cấp 1 - Đơn hàng Tiêu chuẩn (Manager)', 0, 50000000, 0, 9.99, 1, 2, TRUE),
-
--- Quy tắc Cấp 2 (Bắt buộc qua 2 cấp: Manager duyệt Cấp 1 -> Director duyệt Cấp 2)
--- Kích hoạt khi: Giá trị >= 50,000,000 VNĐ HOẶC Chiết khấu >= 10%
-(2, N'Luật duyệt Cấp 1 cho Đơn hàng Lớn/Chiết khấu Sâu (Manager thẩm định)', 50000000, 999999999999, 0, 100, 1, 2, TRUE),
-(3, N'Luật duyệt Cấp 2 - Phê duyệt Tối cao (Giám đốc / Kế toán trưởng)', 50000000, 999999999999, 10, 100, 2, 3, TRUE);
+(1, N'R1 - Mọi báo giá phải qua Trưởng phòng KD thẩm định', 0, NULL, 0, NULL, 1, 2, TRUE),
+(2, N'R2 - Đơn hàng giá trị lớn (≥ 50 triệu, chưa VAT)', 50000000, NULL, 0, NULL, 2, 3, TRUE),
+(3, N'R3 - Chiết khấu sâu (chiết khấu hiệu dụng ≥ 10%)', 0, NULL, 10, NULL, 2, 3, TRUE);

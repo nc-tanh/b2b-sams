@@ -51,45 +51,48 @@ const initialData = {
     { opportunityId: 2, accountId: 2, ownerId: 1, opportunityName: 'Gói Giám sát SOC 24/7 Nhà máy VinFast Hải Phòng', stage: 'NEGOTIATION', estimatedValue: 270000000, expectedCloseDate: '2026-12-15' },
     { opportunityId: 3, accountId: 3, ownerId: 1, opportunityName: 'Triển khai Module CRM Tùy biến MISA', stage: 'PROSPECT', estimatedValue: 85000000, expectedCloseDate: '2026-12-31' }
   ],
-  // Ma trận luật phê duyệt cấu hình động (Approval Rules Matrix)
+  // Ma trận luật phê duyệt cấu hình động (Approval Rules Matrix) — xem docs/01_LUAT_NGHIEP_VU.md mục 2.2
+  // Ngữ nghĩa (BR-12, BR-13): mỗi dòng = điều kiện VÀ trên khoảng [min, max); các dòng nối nhau bằng HOẶC;
+  // max = null nghĩa là không giới hạn. Giá trị so với NetAmount (chưa VAT), chiết khấu so với EffDisc.
+  rulesVersion: 2,
   approvalRules: [
     {
       ruleId: 1,
-      ruleName: 'Luật Duyệt Cấp 1 - Đơn hàng Tiêu chuẩn (Trưởng phòng KD)',
+      ruleName: 'R1 - Mọi báo giá phải qua Trưởng phòng KD thẩm định',
       minAmount: 0,
-      maxAmount: 50000000,
+      maxAmount: null,
       minDiscountRate: 0,
-      maxDiscountRate: 9.99,
+      maxDiscountRate: null,
       stepOrder: 1,
       requiredRoleId: 2, // MANAGER
       roleName: 'Sales Manager',
-      description: 'Chỉ cần Trưởng phòng duyệt nếu tổng tiền < 50 triệu và chiết khấu < 10%',
+      description: 'Cấp 1 áp dụng cho mọi báo giá',
       isActive: true
     },
     {
       ruleId: 2,
-      ruleName: 'Luật Duyệt Cấp 1 - Đơn hàng Lớn / Chiết khấu Sâu (Manager Thẩm định)',
+      ruleName: 'R2 - Đơn hàng giá trị lớn (≥ 50 triệu, chưa VAT)',
       minAmount: 50000000,
-      maxAmount: 100000000000,
+      maxAmount: null,
       minDiscountRate: 0,
-      maxDiscountRate: 100,
-      stepOrder: 1,
-      requiredRoleId: 2, // MANAGER
-      roleName: 'Sales Manager',
-      description: 'Bước 1: Trưởng phòng thẩm định kỹ thuật và chiết khấu',
+      maxDiscountRate: null,
+      stepOrder: 2,
+      requiredRoleId: 3, // DIRECTOR
+      roleName: 'Director / Finance',
+      description: 'Kích hoạt Cấp 2 khi giá trị sau chiết khấu, chưa VAT ≥ 50.000.000 đ',
       isActive: true
     },
     {
       ruleId: 3,
-      ruleName: 'Luật Duyệt Cấp 2 - Phê duyệt Tối cao (Giám đốc / Kế toán trưởng)',
-      minAmount: 50000000,
-      maxAmount: 100000000000,
+      ruleName: 'R3 - Chiết khấu sâu (chiết khấu hiệu dụng ≥ 10%)',
+      minAmount: 0,
+      maxAmount: null,
       minDiscountRate: 10,
-      maxDiscountRate: 100,
+      maxDiscountRate: null,
       stepOrder: 2,
       requiredRoleId: 3, // DIRECTOR
       roleName: 'Director / Finance',
-      description: 'Bước 2: Giám đốc phê duyệt các báo giá >= 50 triệu hoặc chiết khấu >= 10%',
+      description: 'Kích hoạt Cấp 2 khi chiết khấu hiệu dụng tổng ≥ 10%',
       isActive: true
     }
   ],
@@ -109,13 +112,25 @@ class Database {
     try {
       if (fs.existsSync(DATA_FILE)) {
         const raw = fs.readFileSync(DATA_FILE, 'utf8');
-        return JSON.parse(raw);
+        return this.migrate(JSON.parse(raw));
       }
     } catch (err) {
       console.warn('Could not read existing store.json, re-initializing seed data:', err.message);
     }
     this.save(initialData);
     return JSON.parse(JSON.stringify(initialData));
+  }
+
+  // Nâng cấp store.json cũ lên ma trận luật phiên bản 2 (logic HOẶC, khoảng nửa mở).
+  // Báo giá đang chờ duyệt từ trước sẽ được đóng băng lộ trình theo luật mới ở lần duyệt kế tiếp.
+  migrate(data) {
+    if (data.rulesVersion !== initialData.rulesVersion) {
+      data.approvalRules = JSON.parse(JSON.stringify(initialData.approvalRules));
+      data.rulesVersion = initialData.rulesVersion;
+      console.log('ℹ️  Đã nâng cấp ma trận luật duyệt lên phiên bản', data.rulesVersion);
+      this.save(data);
+    }
+    return data;
   }
 
   save(dataToSave = this.data) {

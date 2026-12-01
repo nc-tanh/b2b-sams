@@ -404,7 +404,7 @@
             <div class="card-header">
               <div>
                 <h3>Cấu hình Ma trận Luật Phê duyệt Động (Approval Rules Matrix)</h3>
-                <p class="text-muted">Admin có thể thay đổi các ngưỡng giá trị và chiết khấu. Động cơ sẽ tự động áp dụng luật mới ngay lập tức mà không cần sửa code.</p>
+                <p class="text-muted">Admin có thể thay đổi các ngưỡng giá trị và chiết khấu mà không cần sửa code. Mỗi dòng luật là điều kiện <strong>VÀ</strong> trên khoảng <strong>[Min ; Max)</strong> (để trống Max = không giới hạn); các dòng luật nối với nhau bằng <strong>HOẶC</strong>. Giá trị so với tiền <strong>sau chiết khấu, chưa VAT</strong>; chiết khấu so với <strong>chiết khấu hiệu dụng tổng</strong>. Luật mới chỉ áp dụng cho báo giá nộp duyệt sau khi lưu (BR-16).</p>
               </div>
               <div id="admin-only-notice" class="badge badge-warning">Quyền Admin</div>
             </div>
@@ -435,12 +435,12 @@
               <p class="text-muted">Nhập giá trị tiền và chiết khấu để kiểm tra động cơ phân luồng như thế nào:</p>
               <div class="tester-inputs">
                 <div class="form-group">
-                  <label>Tổng giá trị dự kiến (VNĐ):</label>
+                  <label>Giá trị sau chiết khấu, chưa VAT (VNĐ):</label>
                   <input type="number" id="test-rule-amount" value="35000000" step="5000000">
                 </div>
                 <div class="form-group">
-                  <label>Tỷ lệ chiết khấu (%):</label>
-                  <input type="number" id="test-rule-discount" value="8" min="0" max="50">
+                  <label>Chiết khấu hiệu dụng tổng (%):</label>
+                  <input type="number" id="test-rule-discount" value="8" min="0" max="100" step="0.01">
                 </div>
                 <button type="button" class="btn btn-secondary" id="btn-run-rule-test">
                   Kiểm tra Động cơ
