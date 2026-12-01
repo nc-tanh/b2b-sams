@@ -179,6 +179,17 @@ app.post('/api/quotes', (req, res) => {
   }
 });
 
+// Sửa báo giá bản nháp (BR-05 → BR-07)
+app.put('/api/quotes/:id', (req, res) => {
+  try {
+    const { items, generalDiscountRate, validDays } = req.body;
+    const result = engine.updateQuote(parseInt(req.params.id), currentSessionUser, { items, generalDiscountRate, validDays });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Nộp trình duyệt báo giá
 app.post('/api/quotes/:id/submit', (req, res) => {
   try {

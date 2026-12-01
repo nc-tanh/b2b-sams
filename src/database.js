@@ -6,7 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_FILE = path.join(__dirname, '../database/store.json');
+// Cho phép bộ kiểm thử dùng file dữ liệu riêng, không đụng vào dữ liệu demo
+const DATA_FILE = process.env.B2B_SAMS_DB_FILE || path.join(__dirname, '../database/store.json');
 
 // Dữ liệu hạt giống mặc định (Seed Data)
 const initialData = {

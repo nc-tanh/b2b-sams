@@ -228,8 +228,8 @@
           <div class="card glass-card form-layout">
             <div class="card-header">
               <div>
-                <h3>Lập Báo giá B2B Mới (Quote Creation)</h3>
-                <p class="text-muted">Đơn giá niêm yết sẽ được <strong>ĐÓNG BĂNG (Price Freezing)</strong> vào chi tiết báo giá để bảo đảm dữ liệu lịch sử.</p>
+                <h3 id="quote-form-title">Lập Báo giá B2B Mới (Quote Creation)</h3>
+                <p class="text-muted" id="quote-form-desc">Đơn giá niêm yết sẽ được <strong>ĐÓNG BĂNG (Price Freezing)</strong> vào chi tiết báo giá để bảo đảm dữ liệu lịch sử.</p>
               </div>
             </div>
 
@@ -325,8 +325,8 @@
               </div>
 
               <div class="form-actions">
-                <button type="button" class="btn btn-ghost" onclick="switchTab('quotes')">Hủy bỏ</button>
-                <button type="submit" class="btn btn-primary btn-lg">💾 Lưu Báo giá Bản nháp (Save Draft)</button>
+                <button type="button" class="btn btn-ghost" onclick="cancelQuoteForm()">Hủy bỏ</button>
+                <button type="submit" class="btn btn-primary btn-lg" id="quote-form-submit">💾 Lưu Báo giá Bản nháp (Save Draft)</button>
               </div>
             </form>
           </div>
@@ -488,7 +488,7 @@
               <div class="scenario-card">
                 <div class="scenario-badge badge-purple">Kịch bản 3</div>
                 <h4>Yêu cầu Chỉnh sửa & Sinh Phiên bản V2</h4>
-                <p>Manager bấm "Yêu cầu chỉnh sửa", Sales tạo phiên bản sửa đổi V2 (ParentQuoteID liên kết V1). Lưu vết đàm phán.</p>
+                <p>Báo giá CK 12% (duyệt 2 cấp) bị Manager "Yêu cầu chỉnh sửa". Sales tạo V2 (ParentQuoteID liên kết V1), giảm số lượng & chiết khấu xuống 5% rồi nộp lại → động cơ chỉ còn duyệt 1 cấp. Lưu vết đàm phán.</p>
                 <button class="btn btn-secondary btn-sm btn-block" onclick="runScenario(3)">
                   ⚡ Chạy Kịch bản 3
                 </button>
