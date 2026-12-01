@@ -50,6 +50,7 @@ Nếu chỉ xét chiết khấu chung (15%), ta bỏ sót phần chiết khấu 
 | **BR-06** | Khi sửa bản nháp, sản phẩm **đã có** trong báo giá **giữ nguyên đơn giá và giá vốn đã đóng băng**. Sản phẩm **thêm mới** được đóng băng theo giá niêm yết **tại thời điểm sửa**. Nhờ vậy phiên bản V2 không bị "trôi giá" so với V1 trong cùng một chuỗi đàm phán. |
 | **BR-07** | Sau khi sửa, hệ thống tính lại toàn bộ các đại lượng ở Mục 1 (áp dụng BR-02 → BR-04). Hạn hiệu lực được tính lại bằng ngày sửa + số ngày hiệu lực, và hệ thống ghi nhật ký hành động **EDIT** kèm giá trị và chiết khấu trước/sau khi sửa. |
 | **BR-08** | Chỉ **Sales Executive** và **Sales Manager** được lập báo giá (theo ma trận RBAC). Director và Admin không lập báo giá. |
+| **BR-09** | Báo giá luôn gắn một **khách hàng**. Báo giá **có thể** gắn một cơ hội bán hàng; nếu có thì cơ hội đó **phải thuộc đúng khách hàng** của báo giá. Không gắn cơ hội nghĩa là báo giá trực tiếp. |
 
 ### 2.2. Nhóm Phân luồng phê duyệt (Approval Routing)
 
@@ -173,7 +174,7 @@ Trạng thái kết thúc: **REJECTED, REVISED, CONTRACT_GENERATED, EXPIRED**.
 
 | Luật | Vị trí hiện thực |
 |---|---|
-| BR-01 → BR-04, BR-08 | `ApprovalEngine.priceQuote`, `createQuote` |
+| BR-01 → BR-04, BR-08, BR-09 | `ApprovalEngine.priceQuote`, `createQuote` |
 | BR-05 → BR-07 | `ApprovalEngine.updateQuote` (`PUT /api/quotes/:id`) |
 | BR-10 → BR-15 | `ApprovalEngine.evaluateRules`, `computeRuleInputs` |
 | BR-16 | `ApprovalEngine.submitQuote` (lưu `approvalSteps`) |
